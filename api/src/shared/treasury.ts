@@ -265,7 +265,79 @@ export const enrollmentSchema = z.object({
   dniPresented: z.boolean(),
   notes: optStr(500),
 });
-export const campBudgetLineSchema = z.object({ rubro: z.enum(CAMP_RUBROS), concept: reqStr(160), planned: amount });
+/** Número opcional (vacío = sin dato). */
+const optNum = (max: number) =>
+  z
+    .union([z.literal(''), z.coerce.number({ invalid_type_error: 'Número inválido' }).min(0, 'No puede ser negativo').max(max, 'Demasiado grande')])
+    .nullish()
+    .transform((v) => (v === '' || v == null ? null : Number(v)));
+/**
+ * Línea del presupuesto. Como en una planilla de costos: con precio unitario y cantidad el total se calcula solo;
+ * si falta alguno de los dos, vale el monto que se escriba (o $ 0 si todavía no se sabe).
+ */
+export const campBudgetLineSchema = z
+  .object({
+    rubro: z.enum(CAMP_RUBROS),
+    concept: reqStr(160),
+    section: optStr(60),
+    unitPrice: optNum(99_999_999),
+    quantity: optNum(999_999),
+    perPerson: optNum(9_999),
+    notes: optStr(200),
+    planned: optNum(99_999_999),
+  })
+  .transform((l) => ({ ...l, planned: l.unitPrice != null && l.quantity != null ? round2(l.unitPrice * l.quantity) : (l.planned ?? 0) }));
+export type CampBudgetLineInput = z.input<typeof campBudgetLineSchema>;
+/** Varias líneas de una vez (pegadas desde una planilla). */
+export const campBudgetBulkSchema = z.object({ lines: z.array(campBudgetLineSchema).min(1, 'No hay líneas para cargar').max(200, 'Hasta 200 líneas por vez') });
+
+/** «1.200,50», «$ 13.999» o «7.5» → número (null si no es un número). Para lo que se pega desde una planilla. */
+export function parseSheetNumber(raw: string | null | undefined): number | null {
+  let s = (raw ?? '').replace(/[$\s]/g, '');
+  if (!s || !/^-?[\d.,]+$/.test(s)) return null;
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (s.includes(',')) s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+export interface SheetBudgetLine {
+  section: string | null;
+  concept: string;
+  unitPrice: number | null;
+  quantity: number | null;
+  planned: number;
+  notes: string | null;
+}
+/**
+ * Filas pegadas desde una planilla (Concepto · Importe unitario · Cantidad · Importe total · nota) → líneas del
+ * presupuesto. Un renglón en mayúsculas y sin números es el título de una sección (CENA, ALMUERZO…).
+ */
+export function parseBudgetSheet(text: string): SheetBudgetLine[] {
+  const out: SheetBudgetLine[] = [];
+  let section: string | null = null;
+  for (const row of text.split(/\r?\n/)) {
+    const cells = (row.includes('\t') ? row.split('\t') : row.split(/\s{2,}|;/)).map((c) => c.trim());
+    const concept = cells[0] ?? '';
+    if (!concept || /^(concepto|descripci[oó]n|detalle|[ií]tem)$/i.test(concept)) continue;
+    const [unitPrice, quantity, total] = [cells[1], cells[2], cells[3]].map(parseSheetNumber);
+    const note = cells.slice(4).find((c) => c && parseSheetNumber(c) === null) ?? null;
+    // Título de sección: en mayúsculas y sin precio ni cantidad (en la planilla su total puede figurar en 0)
+    if (unitPrice === null && quantity === null && !total && /\p{L}/u.test(concept) && concept === concept.toUpperCase()) {
+      section = concept.charAt(0) + concept.slice(1).toLowerCase();
+      continue;
+    }
+    out.push({
+      section,
+      concept: concept.slice(0, 160),
+      unitPrice,
+      quantity,
+      planned: unitPrice !== null && quantity !== null ? round2(unitPrice * quantity) : (total ?? 0),
+      notes: note ? note.slice(0, 200) : null,
+    });
+  }
+  return out;
+}
 export const campMenuSchema = z.object({ day: optDate, meal: z.enum(MEALS), dish: reqStr(200), notes: optStr(500) });
 export const campShoppingSchema = z.object({ item: reqStr(200), quantity: optStr(80), bought: z.boolean().default(false), notes: optStr(500) });
 export const campRenderSchema = z.object({

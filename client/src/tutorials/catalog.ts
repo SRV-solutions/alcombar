@@ -1066,7 +1066,7 @@ export const TUTORIALS: Tutorial[] = [
         target: firstRow,
         pose: 'think',
         title: 'Adentro del campamento',
-        text: '"Inscripción y legajo": inscribís a los chicos (se les genera el cargo) y el semáforo te dice a quién le falta la autorización, el DNI o la ficha médica. Con «Firmar acá», la madre, el padre o el tutor firma la autorización con el dedo en tu celular, con el lugar y las fechas del campamento ya completos. «Autorizaciones en PDF» baja las de todos los inscriptos juntas. "Presupuesto y rendición": lo previsto, los gastos y la rendición. "Logística": menú, compras, transporte y los materiales prestados del inventario.',
+        text: '"Inscripción y legajo": inscribís a los chicos (se les genera el cargo) y el semáforo te dice a quién le falta la autorización, el DNI o la ficha médica. Con «Firmar acá», la madre, el padre o el tutor firma la autorización con el dedo en tu celular, con el lugar y las fechas del campamento ya completos. «Autorizaciones en PDF» baja las de todos los inscriptos juntas. "Presupuesto y rendición": armás los costos como en una planilla (precio unitario × cantidad, por sección, o pegando las filas desde tu planilla), y después los gastos y la rendición. "Logística": menú, compras, transporte y los materiales prestados del inventario.',
       },
       {
         pose: 'think',

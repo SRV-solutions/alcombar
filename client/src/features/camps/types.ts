@@ -58,6 +58,11 @@ export interface CampBudgetRow {
   rubro: CampRubro;
   concept: string;
   planned: number;
+  section: string | null;
+  unitPrice: number | null;
+  quantity: number | null;
+  perPerson: number | null;
+  notes: string | null;
 }
 export interface CampMenuRow {
   id: string;

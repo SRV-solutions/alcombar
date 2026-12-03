@@ -6,7 +6,6 @@ import { z } from 'zod';
 import {
   CAMP_RUBRO_LABELS,
   CAMP_RUBROS,
-  campBudgetLineSchema,
   campMenuSchema,
   campShoppingSchema,
   formatDate,
@@ -23,7 +22,8 @@ import { Button, Card, ConfirmButton, Empty, Field, Input, Modal, Select, Textar
 import { Money, MovementDialog, MovementsMini, Stat } from '../accounting/common';
 import { campDates, campToInput } from './CampsPage';
 import { Stars } from './CampSitesPage';
-import type { CampBudgetRow, CampDetail, CampMenuRow, CampShoppingRow } from './types';
+import { CampBudgetCard } from './CampBudgetCard';
+import type { CampDetail, CampMenuRow, CampShoppingRow } from './types';
 
 type Refetch = () => unknown;
 
@@ -38,7 +38,6 @@ function PrintTitle({ c, what }: { c: CampDetail; what: string }) {
 // ======================= PRESUPUESTO Y RENDICIÓN =======================
 export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetch }) {
   const toast = useToast();
-  const [line, setLine] = useState<CampBudgetRow | 'new' | null>(null);
   const [mov, setMov] = useState<'ingreso' | 'egreso' | null>(null);
   const [resultNotes, setResultNotes] = useState(c.resultNotes ?? '');
   const [siteRating, setSiteRating] = useState<number | null>(c.siteRating);
@@ -65,7 +64,8 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         <Stat label="Ingresos reales" value={formatMoney(t.realIncome)} hint={`Cobrado de inscripciones ${formatMoney(t.collected)} de ${formatMoney(t.expectedIncome)}`} tone="ok" />
         <Stat label="Resultado" value={formatMoney(t.resultado)} tone={t.resultado >= 0 ? 'ok' : 'danger'} />
       </div>
-      <div className="grid grid-2" style={{ alignItems: 'start' }}>
+      <CampBudgetCard c={c} refetch={refetch} editable={editable} />
+      <div>
         <Card title="Por rubro: presupuesto vs. real" bodyClass="table-wrap">
           <table className="table">
             <thead>
@@ -117,63 +117,6 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
               </tr>
             </tbody>
           </table>
-        </Card>
-        <Card
-          title="Presupuesto detallado"
-          actions={
-            editable ? (
-              <Button size="sm" onClick={() => setLine('new')} className="no-print">
-                <Plus /> Agregar línea
-              </Button>
-            ) : null
-          }
-          bodyClass="table-wrap"
-        >
-          {!c.budgetLines.length ? (
-            <Empty>Sin presupuesto cargado.</Empty>
-          ) : (
-            <table className="table">
-              <tbody>
-                {c.budgetLines.map((l) => (
-                  <tr key={l.id}>
-                    <td>
-                      {l.concept}
-                      <div className="muted">{CAMP_RUBRO_LABELS[l.rubro]}</div>
-                    </td>
-                    <td className="num">
-                      <Money value={l.planned} />
-                    </td>
-                    <td className="num nowrap no-print">
-                      {editable ? (
-                        <>
-                          <Button variant="ghost" size="sm" aria-label="Editar" onClick={() => setLine(l)}>
-                            <Pencil />
-                          </Button>
-                          <ConfirmButton
-                            variant="ghost"
-                            size="sm"
-                            title="Eliminar línea"
-                            message={`¿Eliminar «${l.concept}»?`}
-                            confirmLabel="Eliminar"
-                            onConfirm={async () => {
-                              try {
-                                await api.del(`/camps/budget/${l.id}`);
-                                await refetch();
-                              } catch (e) {
-                                toast.error(e);
-                              }
-                            }}
-                          >
-                            <Trash2 />
-                          </ConfirmButton>
-                        </>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </Card>
       </div>
       <Card
@@ -261,7 +204,6 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
           {c.renderedAt ? <span className="muted">Rendido el {formatDate(c.renderedAt.slice(0, 10))}.</span> : null}
         </div>
       </Card>
-      {line ? <BudgetLineDialog campId={c.id} line={line === 'new' ? undefined : line} onClose={() => setLine(null)} onSaved={refetch} /> : null}
       {mov ? (
         <MovementDialog
           defaults={{ kind: mov, campId: c.id, campRubro: mov === 'egreso' ? 'otro' : '' }}
@@ -270,60 +212,6 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         />
       ) : null}
     </div>
-  );
-}
-
-function BudgetLineDialog({ campId, line, onClose, onSaved }: { campId: string; line?: CampBudgetRow; onClose: () => void; onSaved: Refetch }) {
-  const toast = useToast();
-  type F = z.input<typeof campBudgetLineSchema>;
-  const { register, handleSubmit, formState, setError } = useForm<F>({
-    resolver: zodResolver(campBudgetLineSchema),
-    defaultValues: line ? { rubro: line.rubro, concept: line.concept, planned: line.planned } : { rubro: 'comida', concept: '', planned: '' as unknown as number },
-  });
-  const e = formState.errors;
-  const onSubmit = handleSubmit(async (v) => {
-    try {
-      if (line) await api.put(`/camps/budget/${line.id}`, v);
-      else await api.post(`/camps/${campId}/budget`, v);
-      await onSaved();
-      onClose();
-    } catch (err) {
-      if (!applyServerErrors(err, setError)) toast.error(err);
-    }
-  });
-  return (
-    <Modal
-      title={line ? 'Editar línea del presupuesto' : 'Nueva línea del presupuesto'}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button loading={formState.isSubmitting} onClick={onSubmit}>
-            Guardar
-          </Button>
-        </>
-      }
-    >
-      <form className="form-grid" onSubmit={onSubmit} noValidate>
-        <Field label="Rubro" required>
-          <Select {...register('rubro')}>
-            {CAMP_RUBROS.map((r) => (
-              <option key={r} value={r}>
-                {CAMP_RUBRO_LABELS[r]}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Monto previsto" required error={e.planned?.message}>
-          <Input type="number" step="0.01" min="0" {...register('planned')} invalid={!!e.planned} />
-        </Field>
-        <Field label="Concepto" required full error={e.concept?.message}>
-          <Input {...register('concept')} invalid={!!e.concept} placeholder="Ej: micro ida y vuelta" />
-        </Field>
-      </form>
-    </Modal>
   );
 }
 

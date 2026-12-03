@@ -444,6 +444,16 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'presupuesto-campamento',
+    title: 'Presupuesto del campamento: calcular los costos',
+    description:
+      'En el campamento → "Presupuesto y rendición" → Presupuesto detallado: cada línea con su precio unitario y su cantidad (el total se calcula solo), agrupadas por sección (Cena, Almuerzo…) con subtotales y el costo por protagonista. Podés calcular la cantidad «por persona» y pegar las filas directo desde tu planilla.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['presupuesto', 'costos', 'calcular costos', 'precio unitario', 'cantidad', 'planilla', 'pegar', 'excel', 'sheet', 'por persona', 'compras', 'cuánto sale'],
+    show: can('camps', 'view'),
+  },
+  {
     id: 'duplicar-campamento',
     title: 'Duplicar un campamento',
     description:

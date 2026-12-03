@@ -12,6 +12,7 @@ import {
   BRANCHES,
   CAMP_RUBROS,
   CAMP_TYPE_LABELS,
+  campBudgetBulkSchema,
   campBudgetLineSchema,
   campMenuSchema,
   campNights,
@@ -417,7 +418,7 @@ campsRouter.get(
           { model: Charge, as: 'charge', attributes: ['id', 'amount', 'paidAmount', 'status'] },
         ],
       }),
-      CampBudgetLine.findAll({ where: { campId: camp.id }, order: [['rubro', 'ASC'], ['createdAt', 'ASC']] }),
+      CampBudgetLine.findAll({ where: { campId: camp.id }, order: [['sortOrder', 'ASC'], ['createdAt', 'ASC']] }),
       CampMenuItem.findAll({ where: { campId: camp.id }, order: [['day', 'ASC'], ['createdAt', 'ASC']] }),
       CampShoppingItem.findAll({ where: { campId: camp.id }, order: [['bought', 'ASC'], ['item', 'ASC']] }),
     ]);
@@ -810,8 +811,11 @@ campsRouter.post(
       );
       await setUnits(c.id, unitIds, transaction);
       if (d.budget) {
-        for (const l of await CampBudgetLine.findAll({ where: { campId: src.id }, order: [['createdAt', 'ASC']], transaction })) {
-          await CampBudgetLine.create({ campId: c.id, rubro: l.rubro, concept: l.concept, planned: l.planned }, { transaction });
+        for (const l of await CampBudgetLine.findAll({ where: { campId: src.id }, order: [['sortOrder', 'ASC'], ['createdAt', 'ASC']], transaction })) {
+          await CampBudgetLine.create(
+            { campId: c.id, rubro: l.rubro, concept: l.concept, planned: l.planned, section: l.section, unitPrice: l.unitPrice, quantity: l.quantity, perPerson: l.perPerson, notes: l.notes, sortOrder: l.sortOrder },
+            { transaction },
+          );
           copied.budget++;
         }
       }
@@ -1046,11 +1050,30 @@ for (const [path, Model, schema] of [
     ah(async (req, res) => {
       const camp = await loadCamp(req.params.id);
       assertCampPerm(req, camp, 'edit');
-      const item = await (Model as typeof CampBudgetLine).create({ ...(parse(schema, req.body) as object), campId: camp.id });
+      // Una línea nueva del presupuesto va al final
+      const last = path === 'budget' ? { sortOrder: (((await CampBudgetLine.max('sortOrder', { where: { campId: camp.id } })) as number | null) ?? 0) + 1 } : {};
+      const item = await (Model as typeof CampBudgetLine).create({ ...(parse(schema, req.body) as object), ...last, campId: camp.id });
       res.status(201).json(item);
     }),
   );
 }
+
+/** Varias líneas del presupuesto de una vez (pegadas desde una planilla): se agregan al final, en ese orden. */
+campsRouter.post(
+  '/:id/budget-bulk',
+  ah(async (req, res) => {
+    const camp = await loadCamp(req.params.id);
+    assertCampPerm(req, camp, 'edit');
+    if (camp.status === 'rendido') throw badRequest('El campamento ya está rendido');
+    const { lines } = parse(campBudgetBulkSchema, req.body);
+    await sequelize.transaction(async (transaction) => {
+      let n = ((await CampBudgetLine.max('sortOrder', { where: { campId: camp.id }, transaction })) as number | null) ?? 0;
+      for (const l of lines) await CampBudgetLine.create({ ...l, sortOrder: ++n, campId: camp.id }, { transaction, hooks: false });
+      await writeAudit({ action: 'create', entity: 'CampBudgetLine', entityId: camp.id, summary: `${lines.length} líneas de presupuesto en ${camp.name}` }, transaction);
+    });
+    res.status(201).json({ added: lines.length });
+  }),
+);
 
 /** Unidades del usuario en las que puede crear campamentos (para el formulario). */
 campsRouter.get(

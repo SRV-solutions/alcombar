@@ -477,9 +477,39 @@ export class CampBudgetLine extends Model {
   declare rubro: string;
   declare concept: string;
   declare planned: number;
+  /** Agrupa las líneas como en una planilla: Cena, Almuerzo, Desayuno… */
+  declare section: string | null;
+  /** Precio unitario y cantidad: si están los dos, el total previsto es su producto. */
+  declare unitPrice: number | null;
+  declare quantity: number | null;
+  /** Cuánto se calcula por persona (la cantidad salió de multiplicarlo por los participantes). */
+  declare perPerson: number | null;
+  declare notes: string | null;
+  /** Orden dentro del presupuesto (el de carga, o el de la planilla pegada). */
+  declare sortOrder: number;
 }
+/** NUMERIC opcional que se lee como número (o null). */
+const optNumber = (field: string, precision: number, scale: number): ModelAttributeColumnOptions => ({
+  type: DECIMAL(precision, scale),
+  get(this: Model) {
+    const v = this.getDataValue(field as never) as unknown;
+    return v === null || v === undefined ? null : Number(v);
+  },
+});
 CampBudgetLine.init(
-  { id, rubro: { type: STRING(20), allowNull: false, defaultValue: 'otro' }, concept: { type: STRING(160), allowNull: false }, planned: money('planned'), ...soft },
+  {
+    id,
+    rubro: { type: STRING(20), allowNull: false, defaultValue: 'otro' },
+    concept: { type: STRING(160), allowNull: false },
+    planned: money('planned'),
+    section: STRING(60),
+    unitPrice: optNumber('unitPrice', 12, 2),
+    quantity: optNumber('quantity', 10, 2),
+    perPerson: optNumber('perPerson', 8, 2),
+    notes: STRING(200),
+    sortOrder: { type: INTEGER, allowNull: false, defaultValue: 0 },
+    ...soft,
+  },
   { sequelize, tableName: 'camp_budget_lines', modelName: 'CampBudgetLine' },
 );
 
