@@ -132,5 +132,25 @@ export interface MeetingResponse {
   program: { id: string; unitId: string; date: string; notes: string | null; items: MeetingItemRow[] } | null;
   canEdit: boolean;
   /** Campamentos de la unidad que incluyen esa fecha. */
-  camps?: { id: string; name: string; type: string; startDate: string; endDate: string }[];
+  camps?: {
+    id: string;
+    name: string;
+    type: string;
+    startDate: string;
+    endDate: string;
+    ownerUnitId: string | null;
+    parentCampId: string | null;
+    /** Hora de salida y de vuelta del permiso de acampe, si se cargaron. */
+    startTime: string | null;
+    endTime: string | null;
+    /** La grilla común del Grupo para ese día (si hay). `mine`: la unidad está de servicio. */
+    gridDay: {
+      date: string;
+      serviceLabel: string;
+      theme: string | null;
+      notes: string | null;
+      items: { time: string; title: string; durationMin: number | null }[];
+      mine: boolean;
+    } | null;
+  }[];
 }

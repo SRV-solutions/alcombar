@@ -122,3 +122,11 @@
   .camp-bar-txt { display: none; }
   .camp-bar { gap: 6px 10px; }
 }
+
+/* Grilla común del Grupo dentro del cronograma de la unidad: fija */
+.meeting-item.grid-line { background: color-mix(in srgb, var(--primary-soft) 55%, transparent); }
+.meeting-summary.is-fixed { cursor: default; }
+.meeting-summary.is-fixed .ms-what strong { font-weight: 600; }
+.meeting-summary .ms-lock { width: 15px; height: 15px; color: var(--muted); }
+.grid-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 0.92rem; }
+.grid-banner.mine { border-color: var(--accent, var(--primary)); background: color-mix(in srgb, var(--accent, var(--primary)) 14%, transparent); }

@@ -249,6 +249,8 @@ export const campSchema = z
     transportSchedule: optStr(200),
     transportNotes: optStr(2000),
     materials: optStr(3000),
+    /** Si es el campamento de una unidad dentro del campamento del Grupo (el anual). */
+    parentCampId: optUuid,
   })
   .refine((c) => c.endDate >= c.startDate, { path: ['endDate'], message: 'Tiene que ser igual o posterior al inicio' });
 export const enrollSchema = z.object({
@@ -423,6 +425,93 @@ export const CAMP_PERMIT_PLACE_KEYS = [
   'zoneDirectorEmail',
 ] as const satisfies readonly (keyof CampPermitValues)[];
 
+// ---------------- Campamento largo: día modelo y grilla común ----------------
+const hhmm = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/, 'Hora inválida (HH:MM)').transform((v) => v.padStart(5, '0'));
+const optHhmm = z
+  .union([z.literal(''), hhmm])
+  .nullish()
+  .transform((v) => (v ? v : null));
+const optMinutes = z
+  .union([z.literal(''), z.coerce.number().int('Minutos enteros').min(0).max(600)])
+  .nullish()
+  .transform((v) => (v === '' || v == null ? null : Number(v)));
+
+/** Un momento del día modelo: hora, nombre y si va el primer y el último día del campamento. */
+export const campModelItemSchema = z.object({
+  time: hhmm,
+  title: reqStr(120),
+  durationMin: optMinutes,
+  /** El primer día (el de la salida) va solo si está marcado; el desayuno, por ejemplo, no. */
+  firstDay: z.boolean().default(true),
+  /** El último día (el de la vuelta) va solo si está marcado. */
+  lastDay: z.boolean().default(true),
+});
+export const campModelDaySchema = z.object({ items: z.array(campModelItemSchema).max(30) });
+export type CampModelItem = z.output<typeof campModelItemSchema>;
+export type CampModelDayInput = z.input<typeof campModelDaySchema>;
+
+/** El día modelo de fábrica: el de los campamentos anuales de Tandil 2025 y Villa General Belgrano 2026. */
+export const DEFAULT_CAMP_MODEL_DAY: CampModelItem[] = [
+  { time: '08:00', title: 'Diana', durationMin: 15, firstDay: false, lastDay: true },
+  { time: '08:15', title: 'Higienización', durationMin: 15, firstDay: false, lastDay: true },
+  { time: '08:30', title: 'Izado', durationMin: 30, firstDay: false, lastDay: false },
+  { time: '09:00', title: 'Desayuno', durationMin: 30, firstDay: false, lastDay: true },
+  { time: '13:00', title: 'Almuerzo', durationMin: 60, firstDay: true, lastDay: true },
+  { time: '17:00', title: 'Merienda', durationMin: 30, firstDay: true, lastDay: false },
+  { time: '19:00', title: 'Celebración', durationMin: 30, firstDay: true, lastDay: false },
+  { time: '19:30', title: 'Arrío', durationMin: 30, firstDay: true, lastDay: false },
+  { time: '21:00', title: 'Cena', durationMin: 60, firstDay: true, lastDay: false },
+  { time: '00:00', title: 'Silencio', durationMin: null, firstDay: true, lastDay: false },
+];
+
+/** Minuto del día para ordenar en un campamento: la madrugada (antes de las 05:00) es el final del día. */
+export function campDayMinute(time: string): number {
+  const [h, m] = time.split(':').map(Number);
+  return (h < 5 ? h + 24 : h) * 60 + m;
+}
+/** Mismo momento (para no repetir lo que la unidad ya tiene cargado): misma hora y mismo nombre, sin acentos ni mayúsculas. */
+const foldTitle = (s: string | null) =>
+  (s ?? '')
+    .normalize('NFD')
+    .replace(/\p{Mn}/gu, '')
+    .trim()
+    .toLowerCase();
+export const sameMoment = (a: { time: string | null; title: string | null }, b: { time: string | null; title: string | null }) =>
+  !!a.time && a.time.slice(0, 5) === (b.time ?? '').slice(0, 5) && foldTitle(a.title) === foldTitle(b.title);
+
+/**
+ * Los momentos del día modelo que van en un día del campamento. El primer día van solo los marcados para el primer
+ * día y desde la hora de concentración; el último, solo los marcados para el último y hasta la hora de vuelta.
+ */
+export function modelDayFor(items: CampModelItem[], o: { first: boolean; last: boolean; startTime?: string | null; endTime?: string | null }): CampModelItem[] {
+  return items
+    .filter((i) => {
+      if (o.first && !i.firstDay) return false;
+      if (o.last && !i.lastDay) return false;
+      const m = campDayMinute(i.time);
+      if (o.first && o.startTime && m < campDayMinute(o.startTime)) return false;
+      if (o.last && o.endTime && m > campDayMinute(o.endTime)) return false;
+      return true;
+    })
+    .sort((a, b) => campDayMinute(a.time) - campDayMinute(b.time));
+}
+
+/** Un momento de la grilla común del Grupo. */
+export const campGridItemSchema = z.object({ time: hhmm, title: reqStr(120), durationMin: optMinutes });
+export const campGridDaySchema = z.object({
+  date: reqDate,
+  serviceUnitIds: z.array(z.string().uuid()).max(20).default([]),
+  serviceText: optStr(80),
+  theme: optStr(200),
+  items: z.array(campGridItemSchema).max(40).default([]),
+  notes: optStr(500),
+});
+export const campGridSchema = z.object({ days: z.array(campGridDaySchema).max(62) });
+export type CampGridDayInput = z.input<typeof campGridDaySchema>;
+export type CampGridDay = z.output<typeof campGridDaySchema>;
+/** Para armar la grilla con el día modelo: hora de concentración del primer día y de vuelta del último. */
+export const campGridModelSchema = z.object({ startTime: optHhmm, endTime: optHhmm, overwrite: z.boolean().default(false) });
+
 /** Firma del Jefe/a de Campo: el trazo hecho en el momento o su última firma ya registrada en la app. */
 export const campPermitSignSchema = z
   .object({
@@ -441,6 +530,10 @@ export const campCloneSchema = z
     budget: z.boolean().default(true),
     logistics: z.boolean().default(true),
     schedule: z.boolean().default(true),
+    /** La grilla común del Grupo (servicios, valor del día y momentos de todos). */
+    grid: z.boolean().default(true),
+    /** El campamento del Grupo del que cuelga el nuevo (el del año nuevo). */
+    parentCampId: optUuid,
   })
   .refine((c) => c.endDate >= c.startDate, { path: ['endDate'], message: 'Tiene que ser igual o posterior al inicio' });
 export type CampCloneInput = z.input<typeof campCloneSchema>;

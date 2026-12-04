@@ -66,3 +66,38 @@
   .bud-table .bud-col { display: none; }
   .bud-table .bud-mini { display: block; }
 }
+
+/* Campamento largo: grilla común del Grupo */
+.grid-days { display: flex; flex-direction: column; gap: 8px; }
+.grid-day { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.grid-day.open { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06); }
+.grid-day-head { width: 100%; display: grid; grid-template-columns: 170px minmax(0, 1fr) 44px 20px; gap: 10px; align-items: center; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
+.grid-day-head:hover { background: var(--primary-soft); }
+.grid-day-head .gd-date { display: flex; flex-direction: column; }
+.grid-day-head .gd-date .muted { font-size: 0.8rem; }
+.grid-day-head .gd-info { display: flex; gap: 6px 12px; flex-wrap: wrap; min-width: 0; }
+.grid-day-head .gd-count { display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; }
+.grid-day-head .gd-count svg { width: 15px; height: 15px; }
+.grid-day-head .gd-chevron { width: 18px; height: 18px; color: var(--muted); transition: transform 0.15s; }
+.grid-day.open .gd-chevron { transform: rotate(180deg); }
+.gd-service { font-weight: 600; color: var(--primary); }
+.gd-theme { color: var(--muted); font-style: italic; }
+.grid-day-body { padding: 4px 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.grid-items { display: flex; flex-direction: column; gap: 6px; }
+.grid-item { display: grid; grid-template-columns: 110px minmax(0, 1fr) 80px 40px; gap: 8px; align-items: center; }
+.grid-items-ro { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.grid-items-ro .time { display: inline-block; width: 52px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
+.camp-day-grid { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: -2px 0 8px; font-size: 0.9rem; }
+.camp-item.grid .title { font-weight: 500; }
+.grid-tag { font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); margin-left: 6px; vertical-align: middle; }
+.camp-children { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.camp-children li { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.model-day td { vertical-align: middle; }
+.model-day input[type='time'] { min-width: 100px; }
+.model-day input[type='number'] { width: 76px; }
+@media (max-width: 700px) {
+  .grid-day-head { grid-template-columns: minmax(0, 1fr) 40px 20px; }
+  .grid-day-head .gd-info { grid-column: 1 / 2; grid-row: 2; }
+  .grid-item { grid-template-columns: 96px minmax(0, 1fr) 40px; }
+  .grid-item input[type='number'] { grid-column: 1 / 2; }
+}

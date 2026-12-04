@@ -4,11 +4,11 @@
  * ficha queda enlazada al cronograma del campamento sin repetir nada.
  */
 import { Op } from 'sequelize';
-import { can } from '../shared';
+import { campDayMinute, can } from '../shared';
 import type { PermissionSubject } from '../shared';
 import { Adult, Unit } from '../models';
 import { ActivitySheet, MeetingItem, MeetingProgram } from '../models/program';
-import { Camp, CampUnit } from '../models/treasury';
+import { Camp, CampDay, CampUnit } from '../models/treasury';
 
 const adultAttrs = ['id', 'firstName', 'lastName', 'totem'];
 const unitAttrs = ['id', 'name', 'code', 'branch'];
@@ -21,7 +21,8 @@ export async function campUnitIds(camp: Camp): Promise<string[]> {
 
 export async function campProgram(auth: PermissionSubject | undefined, camp: Camp) {
   const unitIds = await campUnitIds(camp);
-  if (!unitIds.length) return { units: [], days: [], sheets: [] };
+  const grid = await gridOf(camp);
+  if (!unitIds.length) return { units: [], days: [], sheets: [], grid };
   const range = { [Op.between]: [camp.startDate, camp.endDate] };
   const [units, programs, sheets] = await Promise.all([
     Unit.findAll({ where: { id: unitIds }, attributes: unitAttrs }),
@@ -70,19 +71,42 @@ export async function campProgram(auth: PermissionSubject | undefined, camp: Cam
     sheets: allSheets
       .map((s) => ({ id: s.id, code: s.code, name: s.name, date: s.date ?? null, status: s.status, unitId: s.unitId ?? null, inSchedule: scheduled.has(s.id) }))
       .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.name.localeCompare(b.name)),
+    grid,
   };
 }
 
-/** Campamentos de la unidad que incluyen esa fecha (para avisar en el programa del día). */
+/**
+ * Campamentos de la unidad que incluyen esa fecha (para el programa del día): los propios de la unidad primero, cada
+ * uno con la grilla común de ese día (la suya o la del campamento del Grupo) y los horarios de salida y vuelta del
+ * permiso de acampe, si se cargaron.
+ */
 export async function campsOn(unitId: string, date: string) {
   const camps = await Camp.findAll({
     where: { startDate: { [Op.lte]: date }, endDate: { [Op.gte]: date } },
     include: [{ model: CampUnit, as: 'campUnits', attributes: ['unitId'] }],
-    attributes: ['id', 'name', 'type', 'startDate', 'endDate', 'ownerUnitId'],
+    attributes: ['id', 'name', 'type', 'startDate', 'endDate', 'ownerUnitId', 'parentCampId', 'permit'],
   });
-  return camps
+  const mine = camps
     .filter((c) => c.ownerUnitId === unitId || (c.campUnits ?? []).some((cu) => cu.unitId === unitId))
-    .map((c) => ({ id: c.id, name: c.name, type: c.type, startDate: c.startDate, endDate: c.endDate }));
+    .sort((x, y) => Number(y.ownerUnitId === unitId) - Number(x.ownerUnitId === unitId));
+  const out = [];
+  for (const c of mine) {
+    const day = (await gridDaysOf(c.parentCampId ?? c.id)).find((d) => d.date === date) ?? null;
+    const permit = (c.permit ?? {}) as Record<string, unknown>;
+    out.push({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      startDate: c.startDate,
+      endDate: c.endDate,
+      ownerUnitId: c.ownerUnitId,
+      parentCampId: c.parentCampId,
+      startTime: typeof permit.departureTime === 'string' ? permit.departureTime : null,
+      endTime: typeof permit.arrivalTime === 'string' ? permit.arrivalTime : null,
+      gridDay: day ? { ...day, mine: day.serviceUnitIds.includes(unitId) } : null,
+    });
+  }
+  return out;
 }
 
 /** Dónde aparece una ficha: cada momento de un programa del día que la usa, y el campamento de esa fecha si hay. */
@@ -98,4 +122,45 @@ export async function sheetSchedule(sheetId: string) {
     out.push({ date: p.date, time: i.time ? i.time.slice(0, 5) : null, unitId: p.unitId, camp: camps[0] ?? null });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
+}
+
+// ---------------- Grilla común (la del campamento del Grupo) ----------------
+export interface GridDayOut {
+  date: string;
+  serviceUnitIds: string[];
+  serviceText: string | null;
+  /** Cómo se lee el servicio: el texto escrito o los nombres de las unidades. */
+  serviceLabel: string;
+  theme: string | null;
+  items: { time: string; title: string; durationMin: number | null }[];
+  notes: string | null;
+}
+const byTime = <T extends { time: string }>(x: T, y: T) => campDayMinute(x.time) - campDayMinute(y.time);
+
+/** Días de la grilla de un campamento (los propios), con el servicio en palabras. */
+export async function gridDaysOf(campId: string): Promise<GridDayOut[]> {
+  const days = await CampDay.findAll({ where: { campId }, order: [['date', 'ASC']] });
+  const ids = [...new Set(days.flatMap((d) => d.serviceUnitIds ?? []))];
+  const units = ids.length ? await Unit.findAll({ where: { id: ids }, attributes: ['id', 'name', 'code'], paranoid: false }) : [];
+  return days.map((d) => ({
+    date: d.date,
+    serviceUnitIds: d.serviceUnitIds ?? [],
+    serviceText: d.serviceText,
+    serviceLabel:
+      d.serviceText ||
+      (d.serviceUnitIds ?? [])
+        .map((id) => units.find((u) => u.id === id)?.name ?? '')
+        .filter(Boolean)
+        .join(', '),
+    theme: d.theme,
+    items: [...(d.items ?? [])].sort(byTime),
+    notes: d.notes,
+  }));
+}
+
+/** La grilla que rige un campamento: la suya o, si cuelga del campamento del Grupo, la de ese. */
+export async function gridOf(camp: Camp) {
+  const source = camp.parentCampId ? await Camp.findByPk(camp.parentCampId, { attributes: ['id', 'name'] }) : camp;
+  if (!source) return { campId: null as string | null, campName: null as string | null, own: false, days: [] as GridDayOut[] };
+  return { campId: source.id as string | null, campName: source.name as string | null, own: source.id === camp.id, days: await gridDaysOf(source.id) };
 }

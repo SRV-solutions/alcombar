@@ -1071,7 +1071,7 @@ export const TUTORIALS: Tutorial[] = [
       {
         pose: 'think',
         title: 'Programa y cronograma',
-        text: 'En la pestaña "Programa y cronograma" está la propuesta, el cronograma de cada día y las fichas del campamento. Cada día se arma con el mismo editor del "Programa del sábado", así las fichas quedan enlazadas sin cargar nada dos veces.',
+        text: 'En la pestaña "Programa y cronograma" está la propuesta, el cronograma de cada día y las fichas del campamento. Cada día se arma con el mismo editor del "Programa del sábado" (con flechas para pasar de día y «Volver al campamento»), y «Traer el día modelo» suma las comidas y ceremonias con sus horarios. En el campamento anual, Jefatura arma la grilla común del Grupo (servicios y momentos de todos) y a cada unidad le aparece fija.',
       },
       {
         pose: 'point',

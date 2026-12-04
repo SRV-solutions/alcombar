@@ -225,6 +225,9 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'fees:view',
       ...all('events'),
       'camps:view',
+      // Arma los campamentos del Grupo (el anual) y su grilla común
+      'camps:create',
+      'camps:edit',
       'camps:approve',
       'inventory:view',
       ...all('calendar'),

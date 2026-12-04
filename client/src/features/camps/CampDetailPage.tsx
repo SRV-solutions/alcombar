@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Copy, Download, FileSignature, Pencil, Printer, RotateCcw, Trash2, UserPlus, Users } from 'lucide-react';
+import { CheckCircle2, Copy, Download, FileSignature, Pencil, Plus, Printer, RotateCcw, Trash2, UserPlus, Users } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -153,7 +153,7 @@ export function CampDetailPage() {
         />
       </div>
       {tab === 'datos' ? <DataTab c={c} /> : null}
-      {tab === 'programa' ? <CampProgramTab c={c} /> : null}
+      {tab === 'programa' ? <CampProgramTab c={c} refetch={q.refetch} /> : null}
       {tab === 'legajo' ? <LegajoTab c={c} refetch={q.refetch} /> : null}
       {tab === 'presupuesto' ? <BudgetRenderTab c={c} refetch={q.refetch} /> : null}
       {tab === 'logistica' ? <LogisticsTab c={c} refetch={q.refetch} /> : null}
@@ -189,6 +189,14 @@ function DataTab({ c }: { c: CampDetail }) {
           </dd>
           <dt>Organiza</dt>
           <dd>{c.ownerUnit ? <UnitBadge unit={c.ownerUnit} /> : <Badge tone="bordo">Grupo</Badge>}</dd>
+          {c.parentCamp ? (
+            <>
+              <dt>Es parte de</dt>
+              <dd>
+                <Link to={`/campamentos/${c.parentCamp.id}`}>{c.parentCamp.name}</Link> <span className="muted">(campamento del Grupo)</span>
+              </dd>
+            </>
+          ) : null}
           <dt>Unidades que participan</dt>
           <dd>
             <div className="row" style={{ gap: 4 }}>
@@ -231,7 +239,59 @@ function DataTab({ c }: { c: CampDetail }) {
           ) : null}
         </dl>
       </Card>
+      {!c.ownerUnitId ? <UnitCampsCard c={c} /> : null}
     </div>
+  );
+}
+
+/** Campamento del Grupo: el campamento de cada unidad que cuelga de él, y armar el de la propia unidad. */
+function UnitCampsCard({ c }: { c: CampDetail }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState('');
+  const make = async (unitId: string) => {
+    setBusy(unitId);
+    try {
+      const r = await api.post<{ id: string }>(`/camps/${c.id}/unit-camp`, { unitId });
+      toast.ok('Listo: ahora cargá inscriptos, presupuesto y cronograma de tu unidad');
+      navigate(`/campamentos/${r.id}`);
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <Card title="Campamentos de las unidades">
+      <p className="muted" style={{ marginTop: 0 }}>
+        Cada unidad arma su campamento dentro de este: sus inscriptos, legajos, presupuesto, permiso y cronograma. La grilla común (servicios, valor del día y
+        momentos de todos) se arma acá y les aparece fija.
+      </p>
+      {c.childCamps.length ? (
+        <ul className="camp-children">
+          {c.childCamps.map((k) => (
+            <li key={k.id}>
+              <UnitBadge unit={k.ownerUnit} />
+              <Link to={`/campamentos/${k.id}`}>{k.name}</Link>
+              <span className="muted">
+                {k.enrolled.members} protagonistas · {k.enrolled.adults} adultos · {CAMP_STATUS_LABELS[k.status]}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">Todavía ninguna unidad armó el suyo.</p>
+      )}
+      {c.unitCampOptions.length ? (
+        <div className="row mt">
+          {c.unitCampOptions.map((u) => (
+            <Button key={u.id} variant="secondary" size="sm" loading={busy === u.id} onClick={() => void make(u.id)}>
+              <Plus /> Armar el de {u.name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </Card>
   );
 }
 
@@ -297,6 +357,9 @@ function LegajoTab({ c, refetch }: { c: CampDetail; refetch: () => unknown }) {
   };
   return (
     <div className="stack">
+      {!c.ownerUnitId && c.childCamps.length ? (
+        <div className="alert alert-info">Cada unidad inscribe a sus protagonistas y adultos en su propio campamento (están en «Datos» → Campamentos de las unidades).</div>
+      ) : null}
       <div className="row between no-print">
         <div className="row">
           {editable ? (

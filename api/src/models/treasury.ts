@@ -399,6 +399,10 @@ export class Camp extends Model {
   declare permit: Record<string, unknown> | null;
   /** Firma en pantalla del Jefe/a de Campo sobre el Permiso de Acampe (ver lib/campPermit). */
   declare permitSignature: Record<string, unknown> | null;
+  /** El campamento de una unidad que cuelga del campamento del Grupo (el anual). */
+  declare parentCampId: string | null;
+  declare parentCamp?: Camp | null;
+  declare childCamps?: Camp[];
   declare ownerUnit?: Unit | null;
   declare site?: CampSite | null;
   declare responsible?: Adult | null;
@@ -431,6 +435,46 @@ Camp.init(
     ...soft,
   },
   { sequelize, tableName: 'camps', modelName: 'Camp' },
+);
+
+/** La grilla común de un día de campamento (la que baja Jefatura en el campamento del Grupo). */
+export class CampDay extends Model {
+  declare id: string;
+  declare campId: string;
+  declare date: string;
+  /** Unidades de servicio ese día. */
+  declare serviceUnitIds: string[];
+  /** Cómo se dice el servicio si no es una unidad sola: «Todas», «Manadas»… */
+  declare serviceText: string | null;
+  /** Valor, testimonio o lema del día. */
+  declare theme: string | null;
+  /** Momentos de todos: [{ time, title, durationMin }]. */
+  declare items: { time: string; title: string; durationMin: number | null }[];
+  declare notes: string | null;
+}
+CampDay.init(
+  {
+    id,
+    date: { type: DATEONLY, allowNull: false },
+    serviceUnitIds: { type: JSONB, allowNull: false, defaultValue: [] },
+    serviceText: STRING(80),
+    theme: STRING(200),
+    items: { type: JSONB, allowNull: false, defaultValue: [] },
+    notes: STRING(500),
+    ...ts,
+  },
+  { sequelize, tableName: 'camp_days', modelName: 'CampDay', paranoid: false },
+);
+
+/** Ajustes del Grupo (clave → valor), como el día modelo de los campamentos. */
+export class AppSetting extends Model {
+  declare key: string;
+  declare value: unknown;
+  declare updatedByUserId: string | null;
+}
+AppSetting.init(
+  { key: { type: STRING(60), primaryKey: true }, value: { type: JSONB, allowNull: false }, ...ts },
+  { sequelize, tableName: 'app_settings', modelName: 'AppSetting', paranoid: false },
 );
 
 export class CampUnit extends Model {
@@ -571,6 +615,10 @@ Camp.belongsTo(CampSite, { as: 'site', foreignKey: 'campSiteId' });
 Camp.belongsTo(Adult, { as: 'responsible', foreignKey: 'responsibleAdultId' });
 Camp.belongsTo(User, { as: 'approvedBy', foreignKey: 'approvedByUserId' });
 Camp.hasMany(CampUnit, { as: 'campUnits', foreignKey: 'campId' });
+Camp.belongsTo(Camp, { as: 'parentCamp', foreignKey: 'parentCampId' });
+Camp.hasMany(Camp, { as: 'childCamps', foreignKey: 'parentCampId' });
+Camp.hasMany(CampDay, { as: 'days', foreignKey: 'campId' });
+AppSetting.belongsTo(User, { as: 'updatedBy', foreignKey: 'updatedByUserId' });
 CampUnit.belongsTo(Unit, { as: 'unit', foreignKey: 'unitId' });
 Camp.hasMany(CampEnrollment, { as: 'enrollments', foreignKey: 'campId' });
 CampEnrollment.belongsTo(Camp, { as: 'camp', foreignKey: 'campId' });

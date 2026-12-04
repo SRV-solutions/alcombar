@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, Plus } from 'lucide-react';
+import { CalendarClock, MapPin, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CAMP_STATUS_LABELS, CAMP_TYPE_LABELS, CAMP_TYPES, campNights, campSchema, defaultFieldChief, formatDate, hasProgramWoodBadge, type CampInput, type CampStatus } from '@shared';
@@ -11,6 +11,7 @@ import { applyServerErrors } from '../../lib/forms';
 import { adultName, useAdults, useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Select, Textarea, UnitBadge, type Tone } from '../../components/ui';
+import { ModelDayDialog } from './ModelDay';
 import type { CampDetail, CampListItem, CampSiteRow } from './types';
 import '../accounting/accounting.css';
 import './camps.css';
@@ -27,6 +28,7 @@ export function CampsPage() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
+  const [modelDay, setModelDay] = useState(false);
   const q = useQuery({ queryKey: ['camps', year, status], queryFn: () => api.get<CampListItem[]>(`/camps${qs({ year, status })}`) });
   const createUnits = unitsWith('camps', 'create');
   const canCreate = createUnits === 'all' || createUnits.length > 0;
@@ -38,6 +40,9 @@ export function CampsPage() {
         sub="Inscripción, legajo, presupuesto por rubro, rendición y logística de cada campamento, acantonamiento o salida."
         actions={
           <>
+            <Button variant="secondary" id="btn-model-day" onClick={() => setModelDay(true)} title="Los momentos que casi siempre están en un día de campamento">
+              <CalendarClock /> Día modelo
+            </Button>
             <LinkButton to="/campamentos/lugares" variant="secondary">
               <MapPin /> Lugares de acampe
             </LinkButton>
@@ -121,6 +126,7 @@ export function CampsPage() {
         )}
       </Card>
       {creating ? <CampDialog onClose={() => setCreating(false)} onSaved={(id) => navigate(`/campamentos/${id}`)} /> : null}
+      {modelDay ? <ModelDayDialog onClose={() => setModelDay(false)} /> : null}
     </>
   );
 }
@@ -144,6 +150,7 @@ export function campToInput(c: CampDetail): CampInput {
     transportSchedule: c.transportSchedule ?? '',
     transportNotes: c.transportNotes ?? '',
     materials: c.materials ?? '',
+    parentCampId: c.parentCampId ?? '',
   };
 }
 
@@ -176,6 +183,7 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
           transportSchedule: '',
           transportNotes: '',
           materials: '',
+          parentCampId: '',
         },
   });
   const e = formState.errors;
@@ -184,6 +192,15 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
   const start = watch('startDate');
   const end = watch('endDate');
   const siteId = watch('campSiteId');
+  const parentId = watch('parentCampId');
+  // Campamentos del Grupo (sin unidad) de ese año y el siguiente, para colgar de uno el de la unidad
+  const parentYear = Number((start || camp?.startDate || new Date().toISOString()).slice(0, 4));
+  const groupCamps = useQuery({
+    queryKey: ['camps-group', parentYear],
+    queryFn: async () => (await Promise.all([parentYear - 1, parentYear].map((y) => api.get<CampListItem[]>(`/camps${qs({ year: y })}`)))).flat().filter((x) => !x.ownerUnit && !x.parentCampId && x.id !== camp?.id),
+    staleTime: 30_000,
+  });
+  const parent = groupCamps.data?.find((x) => x.id === parentId);
   const nights = start && end && end >= start ? campNights(start, end) : null;
   // Jefe/a de Campo: en un campamento nuevo se propone la máxima autoridad de quien organiza (Jefe/a de Unidad, o de
   // Grupo si es de Grupo) mientras no se haya elegido a otra persona a mano. Siempre se puede cambiar.
@@ -265,6 +282,28 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
               })}
           </div>
         </Field>
+        {owner && groupCamps.data?.length ? (
+          <Field label="Es parte del campamento del Grupo" full hint="Para el campamento anual: la grilla común (servicios y momentos de todos) que arma Jefatura aparece en el cronograma de la unidad.">
+            <Select {...register('parentCampId')}>
+              <option value="">No, es un campamento de la unidad</option>
+              {groupCamps.data.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name} ({campDates(g.startDate, g.endDate)})
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        {parent && !camp && !start ? (
+          <div className="full">
+            <Button variant="ghost" size="sm" onClick={() => {
+              setValue('startDate', parent.startDate);
+              setValue('endDate', parent.endDate);
+            }}>
+              Usar las fechas del campamento del Grupo
+            </Button>
+          </div>
+        ) : null}
         <Field label="Desde" required error={e.startDate?.message}>
           <Input type="date" {...register('startDate')} invalid={!!e.startDate} />
         </Field>

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FilePlus2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
-import { formatDate, MEETING_RESPONSIBLE_PRESETS, meetingResponsibleLabel, meetingSchema, splitMeetingNotes } from '@shared';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FilePlus2, Lock, Megaphone, Wand2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
+import { campDayMinute, formatDate, MEETING_RESPONSIBLE_PRESETS, meetingResponsibleLabel, meetingSchema, modelDayFor, sameMoment, splitMeetingNotes } from '@shared';
 import { api, ApiError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { adultName, useAdults } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Button, Card, ConfirmButton, Empty, ErrorBox, Field, Input, LinkButton, Loading, PageHeader, Select, Textarea } from '../../components/ui';
 import { minutes, UnitSelect, useProgramUnit } from './common';
+import { useModelDay } from '../camps/ModelDay';
+import { ModelAsk } from '../camps/CampGridCard';
 import type { MeetingItemRow, MeetingResponse, SheetSummary } from './types';
 
 interface Row {
@@ -101,6 +103,42 @@ const toRow = (i: MeetingItemRow): Row => {
   };
 };
 const emptyRow = (time = ''): Row => ({ key: ++seq, time, activitySheetId: '', title: '', responsibleAdultId: '', responsibleText: '', other: false, durationMin: '', notes: '', materials: '' });
+
+type GridItem = { time: string; title: string; durationMin: number | null };
+/** Un momento de la grilla común del Grupo: fijo (se cambia en el campamento del Grupo). */
+function GridLine({ g }: { g: GridItem }) {
+  return (
+    <div className="meeting-item grid-line">
+      <div className="meeting-summary is-fixed" title="Es de la grilla común del Grupo: se cambia en el campamento del Grupo">
+        <span className="ms-time">
+          {g.time}
+          {g.durationMin ? <span className="ms-end"> a {addMinutes(g.time, g.durationMin)}</span> : null}
+        </span>
+        <span className="ms-what">
+          <strong>{g.title}</strong>
+          <span className="ms-sheet">Grilla del Grupo</span>
+        </span>
+        <span className="ms-who">Todos</span>
+        <span className="ms-dur">{g.durationMin ? minutes(g.durationMin) : ''}</span>
+        <span className="ms-icons">
+          <Lock className="ms-lock" aria-label="Fijo" />
+        </span>
+      </div>
+    </div>
+  );
+}
+/** Intercala los momentos de la grilla entre los de la unidad, por hora (los de la unidad sin hora quedan donde están). */
+function interleave<R, G extends { time: string }>(rows: R[], grid: G[], timeOf: (r: R) => string): ({ kind: 'r'; r: R; i: number } | { kind: 'g'; g: G })[] {
+  const out: ({ kind: 'r'; r: R; i: number } | { kind: 'g'; g: G })[] = [];
+  let gi = 0;
+  rows.forEach((r, i) => {
+    const t = timeOf(r);
+    if (/^\d{2}:\d{2}$/.test(t)) while (gi < grid.length && campDayMinute(grid[gi].time) <= campDayMinute(t)) out.push({ kind: 'g', g: grid[gi++] });
+    out.push({ kind: 'r', r, i });
+  });
+  while (gi < grid.length) out.push({ kind: 'g', g: grid[gi++] });
+  return out;
+}
 
 /** Programa → Programa del sábado: la grilla de la reunión de una unidad, con fichas o momentos sueltos. */
 export function MeetingPage() {
@@ -354,6 +392,29 @@ export function MeetingPage() {
   const campDays = camp ? campDates(camp.startDate, camp.endDate) : [];
   const campDay = campDays.indexOf(date);
   const backToCamp = camp ? `/campamentos/${camp.id}?tab=programa` : '';
+  // La grilla común del Grupo para este día (la del campamento del Grupo): lo que la unidad no tiene ya cargado
+  const gridDay = q.data?.camps?.find((c) => c.gridDay)?.gridDay ?? null;
+  const gridShown = (gridDay?.items ?? []).filter(
+    (g) => !rows.some((r) => sameMoment({ time: r.time, title: r.title.trim() || sheetById.get(r.activitySheetId)?.name || null }, g)),
+  );
+  const merged = interleave(rows, gridShown, (r) => r.time);
+  // Día modelo: solo en un día de campamento sin grilla del Grupo
+  const model = useModelDay(!!camp);
+  const [modelAsk, setModelAsk] = useState(false);
+  const isFirst = campDay === 0;
+  const isLast = campDay >= 0 && campDay === campDays.length - 1;
+  const bringModel = (o: { startTime: string; endTime: string }) => {
+    const pick = modelDayFor(model.data?.items ?? [], { first: isFirst, last: isLast, startTime: o.startTime || null, endTime: o.endTime || null });
+    const fresh = pick.filter((m) => !rows.some((r) => sameMoment({ time: r.time, title: r.title.trim() || null }, m)));
+    if (!fresh.length) {
+      toast.ok('Ya estaba todo el día modelo');
+      return;
+    }
+    setRows(sortByTime([...rows, ...fresh.map((m) => ({ ...emptyRow(m.time), title: m.title, responsibleText: 'Todos', other: true, durationMin: m.durationMin?.toString() ?? '' }))]));
+    setOpenKey(null);
+    setDirty(true);
+    toast.ok(`Se agregaron ${fresh.length} momentos del día modelo: revisalos y guardá`);
+  };
   const adultById = new Map(adultOptions.map((a) => [a.id, a]));
   /** Lo que se ve de un momento cuando está plegado. */
   const summaryOf = (r: Row) => {
@@ -375,13 +436,17 @@ export function MeetingPage() {
   const total = rows.reduce((t, r) => t + (Number(r.durationMin) || 0), 0);
   const saved = q.data?.program;
   // También lo impreso va en orden de hora, aunque se haya guardado en otro orden
-  const printRows = sortByTime((saved?.items ?? []).map((i) => ({ ...i, time: i.time?.slice(0, 5) ?? '' }))).map((i) => ({
+  const unitPrint = sortByTime((saved?.items ?? []).map((i) => ({ ...i, time: i.time?.slice(0, 5) ?? '' }))).map((i) => ({
     time: i.time,
     what: i.sheet ? `${i.sheet.name} (${i.sheet.code})` : i.title ?? '',
     extra: [i.sheet && i.title ? i.title : '', i.notes ?? '', i.materials ? 'Materiales: ' + i.materials : ''].filter(Boolean).join(' · '),
     who: meetingResponsibleLabel(i),
     dur: minutes(i.durationMin),
   }));
+  const gridPrint = (gridDay?.items ?? [])
+    .filter((g) => !(saved?.items ?? []).some((i) => sameMoment({ time: i.time, title: i.title ?? i.sheet?.name ?? null }, g)))
+    .map((g) => ({ time: g.time, what: g.title, extra: 'Grilla del Grupo', who: 'Todos', dur: minutes(g.durationMin) }));
+  const printRows = interleave(unitPrint, gridPrint, (r) => r.time).map((e) => (e.kind === 'r' ? e.r : e.g));
   const readTable = (
     <table className="print-table">
       <thead>
@@ -475,7 +540,7 @@ export function MeetingPage() {
           </div>
         </div>
       ) : null}
-      {q.data?.camps && q.data.camps.length > 1 ? (
+      {q.data?.camps && q.data.camps.filter((c) => c.id !== camp?.id && c.id !== camp?.parentCampId).length ? (
         <div className="alert alert-info mb no-print">
           Este día es parte de{' '}
           {q.data.camps.map((c, i) => (
@@ -517,7 +582,16 @@ export function MeetingPage() {
               ) : null
             }
           >
-            {!rows.length ? (
+            {gridDay && (gridDay.serviceLabel || gridDay.theme) ? (
+              <div className={`grid-banner${gridDay.mine ? ' mine' : ''}`}>
+                <Megaphone size={16} aria-hidden />
+                <span>
+                  {gridDay.serviceLabel ? <>Servicio: <strong>{gridDay.serviceLabel}</strong>{gridDay.mine ? ' · le toca a tu unidad' : ''}</> : null}
+                  {gridDay.theme ? <>{gridDay.serviceLabel ? ' · ' : ''}{gridDay.theme}</> : null}
+                </span>
+              </div>
+            ) : null}
+            {!rows.length && !gridShown.length ? (
               <Empty icon={<CalendarDays />}>
                 {saved ? 'El programa quedó vacío.' : 'Todavía no hay programa para este día.'} Agregá el primer momento.
               </Empty>
@@ -529,7 +603,7 @@ export function MeetingPage() {
                   <span>Responsable</span>
                   <span>Duración</span>
                 </div>
-                {rows.map((r, i) => {
+                {merged.map((m) => m.kind === 'g' ? <GridLine key={`g-${m.g.time}-${m.g.title}`} g={m.g} /> : ((r: Row, i: number) => {
                   const sheet = r.activitySheetId ? sheetById.get(r.activitySheetId) : null;
                   const open = openKey === r.key;
                   const sum = summaryOf(r);
@@ -676,7 +750,7 @@ export function MeetingPage() {
                       ) : null}
                     </div>
                   );
-                })}
+                })(m.r, m.i))}
               </div>
             )}
             <div className="row mt" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -684,12 +758,36 @@ export function MeetingPage() {
                 <Button variant="secondary" onClick={add} className="meeting-add">
                   <Plus /> Agregar momento
                 </Button>
+                {camp && !gridDay?.items.length ? (
+                  <Button
+                    variant="ghost"
+                    id="btn-bring-model"
+                    disabled={!model.data}
+                    title="Diana, comidas, izado, arrío, celebración y silencio con sus horarios (el día modelo del Grupo)"
+                    onClick={() => ((isFirst && !camp.startTime) || (isLast && !camp.endTime) ? setModelAsk(true) : bringModel({ startTime: camp.startTime ?? '', endTime: camp.endTime ?? '' }))}
+                  >
+                    <Wand2 /> Traer el día modelo
+                  </Button>
+                ) : null}
                 <LinkButton to={`/programa/fichas/nueva${qs({ unitId })}`} variant="ghost">
                   Crear una ficha nueva
                 </LinkButton>
               </span>
               {total ? <span className="muted">Duración total: {minutes(total)}</span> : null}
             </div>
+            {modelAsk && camp ? (
+              <ModelAsk
+                hasItems={false}
+                day={{ first: isFirst, last: isLast }}
+                startTime={camp.startTime ?? ''}
+                endTime={camp.endTime ?? ''}
+                onClose={() => setModelAsk(false)}
+                onApply={(o) => {
+                  setModelAsk(false);
+                  bringModel(o);
+                }}
+              />
+            ) : null}
             <div className="mt">
               <Field label="Notas del día" hint="Avisos, qué traer, quién abre la sede…">
                 <Textarea

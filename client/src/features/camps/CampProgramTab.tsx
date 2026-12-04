@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
-import { CalendarPlus, Download, FileText, Pencil } from 'lucide-react';
+import { CalendarPlus, Download, FileText, Pencil, Users } from 'lucide-react';
+import { campDayMinute, sameMoment } from '@shared';
 import { adultName } from '../../lib/queries';
 import { Badge, Card, Empty, UnitBadge } from '../../components/ui';
 import { minutes, SheetStatusBadge } from '../program/common';
-import type { CampDetail, CampProgramItem } from './types';
+import { CampGridCard } from './CampGridCard';
+import type { CampDetail, CampProgramItem, GridDay } from './types';
 
 /** Fechas ISO entre dos días, inclusive. */
 function datesBetween(from: string, to: string): string[] {
@@ -43,16 +45,31 @@ function Item({ i, canView }: { i: CampProgramItem; canView: boolean }) {
   );
 }
 
+/** Un momento de la grilla común del Grupo: fijo, para todos. */
+function GridItem({ i }: { i: GridDay['items'][number] }) {
+  return (
+    <li className="camp-item grid">
+      <span className="time">{i.time}</span>
+      <div className="what">
+        <span className="title">{i.title}</span> <span className="grid-tag">Todos</span>
+      </div>
+    </li>
+  );
+}
+const minuteOf = (t: string | null) => (t ? campDayMinute(t) : 9999);
+
 /**
  * Programa y cronograma del campamento. Cada día es el programa del día de la unidad (el mismo de "Programa del
  * sábado"): se arma con ese editor y las fichas quedan enlazadas, sin cargar nada dos veces.
  */
-export function CampProgramTab({ c }: { c: CampDetail }) {
+export function CampProgramTab({ c, refetch }: { c: CampDetail; refetch: () => unknown }) {
   const p = c.program;
   const dates = datesBetween(c.startDate, c.endDate);
   const multi = p.units.length > 1;
   const units = [...p.units].sort((a, b) => Number(b.unit.id === c.ownerUnitId) - Number(a.unit.id === c.ownerUnitId));
   const canViewUnit = (id: string | null) => !!id && !!p.units.find((u) => u.unit.id === id)?.canView;
+  const isGroupCamp = !c.ownerUnitId;
+  const gridOf = (date: string) => p.grid.days.find((g) => g.date === date) ?? null;
 
   return (
     <div className="stack">
@@ -68,25 +85,55 @@ export function CampProgramTab({ c }: { c: CampDetail }) {
         </Card>
       ) : null}
 
+      {isGroupCamp ? <CampGridCard c={c} refetch={refetch} /> : null}
+      {!isGroupCamp && c.parentCamp ? (
+        <div className="alert alert-info">
+          <Users size={16} /> Este campamento es parte de <Link to={`/campamentos/${c.parentCamp.id}?tab=programa`}>«{c.parentCamp.name}»</Link>: los momentos marcados «Todos» y el servicio
+          de cada día son de la grilla común que arma Jefatura. Tu unidad completa sus actividades alrededor.
+        </div>
+      ) : null}
+
       <Card title="Cronograma">
-        {!units.length ? (
-          <Empty>Elegí qué unidad organiza el campamento (en «Editar») para armar el cronograma.</Empty>
+        {!units.length && !p.grid.days.length ? (
+          <Empty>
+            {isGroupCamp
+              ? 'Cuando cada unidad arme su campamento dentro de este (en «Datos»), su cronograma aparece acá.'
+              : 'Elegí qué unidad organiza el campamento (en «Editar») para armar el cronograma.'}
+          </Empty>
         ) : (
           <div className="camp-days">
             {dates.map((date) => (
               <section key={date} className="camp-day">
                 <h3>{longDate(date)}</h3>
+                {gridOf(date)?.serviceLabel || gridOf(date)?.theme ? (
+                  <div className="camp-day-grid">
+                    {gridOf(date)?.serviceLabel ? <span className="gd-service">Servicio: {gridOf(date)!.serviceLabel}</span> : null}
+                    {gridOf(date)?.theme ? <span className="gd-theme">{gridOf(date)!.theme}</span> : null}
+                  </div>
+                ) : null}
+                {!units.length && gridOf(date)?.items.length ? (
+                  <ol className="camp-items">
+                    {gridOf(date)!.items.map((g) => (
+                      <GridItem key={`${g.time}-${g.title}`} i={g} />
+                    ))}
+                  </ol>
+                ) : null}
                 {units.map(({ unit, canView, canEdit }) => {
                   const day = p.days.find((d) => d.date === date && d.unitId === unit.id);
+                  const g = gridOf(date);
+                  // Lo del Grupo que la unidad no tiene ya cargado a la misma hora, intercalado por hora
+                  const gridItems = (g?.items ?? []).filter((x) => !(day?.items ?? []).some((i) => sameMoment({ time: i.time, title: i.title ?? i.sheet?.name ?? null }, x)));
+                  const merged = [
+                    ...gridItems.map((x) => ({ kind: 'g' as const, x, m: minuteOf(x.time) })),
+                    ...(day?.items ?? []).map((x) => ({ kind: 'u' as const, x, m: minuteOf(x.time) })),
+                  ].sort((a, b) => a.m - b.m);
                   if (!day && !canEdit && multi) return null;
                   return (
                     <div key={unit.id} className="camp-day-unit">
                       {multi ? <UnitBadge unit={unit} short /> : null}
-                      {day?.items.length ? (
+                      {merged.length ? (
                         <ol className="camp-items">
-                          {day.items.map((i) => (
-                            <Item key={i.id} i={i} canView={canView} />
-                          ))}
+                          {merged.map((e) => (e.kind === 'g' ? <GridItem key={`g-${e.x.time}-${e.x.title}`} i={e.x} /> : <Item key={e.x.id} i={e.x} canView={canView} />))}
                         </ol>
                       ) : (
                         <p className="muted camp-empty">Todavía no hay cronograma para este día.</p>

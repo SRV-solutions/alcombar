@@ -13,6 +13,12 @@ import {
   CAMP_RUBROS,
   CAMP_TYPE_LABELS,
   campBudgetBulkSchema,
+  campDayMinute,
+  campGridSchema,
+  campModelDaySchema,
+  canGroupWide,
+  DEFAULT_CAMP_MODEL_DAY,
+  sameMoment,
   campBudgetLineSchema,
   campMenuSchema,
   campNights,
@@ -42,7 +48,9 @@ import { Adult, AdultCourse, Course, DocumentType, Member, MemberDocument, Small
 import { SignedAuthorization } from '../models/authorizations';
 import {
   Account,
+  AppSetting,
   Camp,
+  CampDay,
   CampBudgetLine,
   CampEnrollment,
   CampMenuItem,
@@ -58,7 +66,7 @@ import { writeAudit } from '../lib/audit';
 import { notifyReferents } from '../lib/notify';
 import { currentContext } from '../lib/context';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
-import { campProgram } from '../lib/campProgram';
+import { campProgram, gridOf } from '../lib/campProgram';
 import { buildPermit, permitPdfData, permitToStore, savedSignatureOf, type PermitSignature } from '../lib/campPermit';
 import { ActivitySheet, MeetingItem, MeetingProgram } from '../models/program';
 import { campPermitPdf } from '../lib/campPermitPdf';
@@ -144,6 +152,58 @@ campsRouter.get(
     });
   }),
 );
+
+// ===================================================================
+// Día modelo de los campamentos (lo define Jefatura; cada unidad lo trae a su campamento)
+// ===================================================================
+const MODEL_DAY_KEY = 'camp_model_day';
+async function modelDay() {
+  const row = await AppSetting.findByPk(MODEL_DAY_KEY, { include: [{ model: User, as: 'updatedBy', attributes: ['id', 'name'] }] });
+  const items = (row?.value as { items?: unknown[] } | undefined)?.items;
+  return {
+    items: items?.length ? items : DEFAULT_CAMP_MODEL_DAY,
+    custom: !!items?.length,
+    updatedAt: row ? (row as unknown as { updatedAt: Date }).updatedAt : null,
+    updatedBy: (row as unknown as { updatedBy?: { name: string } | null } | null)?.updatedBy?.name ?? null,
+  };
+}
+campsRouter.get(
+  '/model-day',
+  authorize('camps', 'view'),
+  ah(async (req, res) => {
+    res.json({ ...(await modelDay()), canEdit: canGroupWide(req.auth, 'camps', 'approve') });
+  }),
+);
+campsRouter.put(
+  '/model-day',
+  ah(async (req, res) => {
+    if (!canGroupWide(req.auth, 'camps', 'approve')) throw forbidden('El día modelo lo define Jefatura de Grupo');
+    const data = parse(campModelDaySchema, req.body);
+    const items = [...data.items].sort((a, b) => campDayMinute(a.time) - campDayMinute(b.time));
+    await AppSetting.upsert({ key: MODEL_DAY_KEY, value: { items }, updatedByUserId: req.user!.id } as never);
+    await writeAudit({ action: 'update', entity: 'AppSetting', entityId: null, summary: `Día modelo de los campamentos: ${items.length} momentos` });
+    res.json({ ...(await modelDay()), canEdit: true });
+  }),
+);
+
+/**
+ * El campamento del Grupo del que cuelga el de una unidad: tiene que existir, ser del Grupo (sin unidad) y no ser él
+ * mismo. Solo cuelga el campamento de una unidad.
+ */
+async function checkParent(parentCampId: string | null | undefined, ownerUnitId: string | null | undefined, selfId?: string) {
+  if (!parentCampId) return null;
+  if (!ownerUnitId) throw badRequest('Revisá los datos', { parentCampId: 'Solo el campamento de una unidad puede ser parte del campamento del Grupo' });
+  if (parentCampId === selfId) throw badRequest('Revisá los datos', { parentCampId: 'No puede ser parte de sí mismo' });
+  const parent = await Camp.findByPk(parentCampId, { attributes: ['id', 'name', 'ownerUnitId', 'parentCampId'] });
+  if (!parent) throw badRequest('Revisá los datos', { parentCampId: 'Ese campamento no existe' });
+  if (parent.ownerUnitId || parent.parentCampId) throw badRequest('Revisá los datos', { parentCampId: 'Tiene que ser un campamento del Grupo' });
+  return parent;
+}
+/** La unidad pasa a participar del campamento del Grupo (así su cronograma se ve ahí). */
+async function joinParent(parentCampId: string | null | undefined, unitId: string | null | undefined, transaction: SqlTx) {
+  if (!parentCampId || !unitId) return;
+  if (!(await CampUnit.findOne({ where: { campId: parentCampId, unitId }, transaction }))) await CampUnit.create({ campId: parentCampId, unitId }, { transaction });
+}
 
 // ===================================================================
 // Lugares de acampe
@@ -321,6 +381,7 @@ campsRouter.get(
         status: c.status,
         cost: c.cost,
         ownerUnit: c.ownerUnit,
+        parentCampId: c.parentCampId,
         units: (c.campUnits ?? []).map((u) => u.unit).filter(Boolean),
         place: c.site?.name ?? c.place,
         responsible: c.responsible,
@@ -375,11 +436,13 @@ campsRouter.post(
   ah(async (req, res) => {
     const data = parse(campSchema, req.body);
     assertCan(req, 'camps', 'create', data.ownerUnitId);
+    await checkParent(data.parentCampId, data.ownerUnitId);
     const unitIds = [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...data.unitIds])];
     const camp = await sequelize.transaction(async (transaction) => {
       const { unitIds: _u, ...fields } = data;
       const c = await Camp.create({ ...fields, status: 'borrador' }, { transaction });
       await setUnits(c.id, unitIds, transaction);
+      await joinParent(data.parentCampId, data.ownerUnitId, transaction);
       return c;
     });
     void notifyCampReferents(req, camp, unitIds);
@@ -397,6 +460,7 @@ campsRouter.get(
         { model: CampSite, as: 'site' },
         { model: Adult, as: 'responsible', attributes: adultAttrs },
         { model: User, as: 'approvedBy', attributes: ['id', 'name'] },
+        { model: Camp, as: 'parentCamp', attributes: ['id', 'name', 'startDate', 'endDate'] },
       ],
     });
     if (!camp) throw notFound();
@@ -500,6 +564,28 @@ campsRouter.get(
       : [];
     const u = camp.ownerUnitId;
     const program = await campProgram(req.auth, camp);
+    // Campamento del Grupo: los campamentos de las unidades que cuelgan de él, y para qué unidades puede armar uno
+    const children = u
+      ? []
+      : await Camp.findAll({
+          where: { parentCampId: camp.id },
+          attributes: ['id', 'name', 'status', 'startDate', 'endDate', 'ownerUnitId'],
+          include: [{ model: Unit, as: 'ownerUnit', attributes: unitAttrs }],
+          order: [['name', 'ASC']],
+        });
+    const childCounts = children.length
+      ? await sequelize.query<{ camp_id: string; members: number; adults: number }>(
+          `SELECT camp_id, COUNT(member_id)::int AS members, COUNT(adult_id)::int AS adults FROM camp_enrollments
+           WHERE deleted_at IS NULL AND camp_id IN (:ids) GROUP BY camp_id`,
+          { type: QueryTypes.SELECT, replacements: { ids: children.map((c) => c.id) } },
+        )
+      : [];
+    const creatable = unitsWith(req.auth, 'camps', 'create');
+    const unitCampOptions = u
+      ? []
+      : (await Unit.findAll({ where: { active: true, ...(creatable === 'all' ? {} : { id: creatable }) }, attributes: ['id', 'name', 'code', 'branch'], order: [['name', 'ASC']] }))
+          .filter((x) => !children.some((c) => c.ownerUnitId === x.id))
+          .map((x) => ({ id: x.id, name: x.name, code: x.code, branch: x.branch }));
     // Jefe/a de Campo: necesita la Insignia de Madera en Programa
     const chiefCourses = camp.responsibleAdultId
       ? await AdultCourse.findAll({ where: { adultId: camp.responsibleAdultId }, include: [{ model: Course, as: 'course', attributes: ['name'] }] })
@@ -530,7 +616,83 @@ campsRouter.get(
       canDelete: can(req.auth, 'camps', 'delete', u),
       canApprove: can(req.auth, 'camps', 'approve', u),
       canRecord: can(req.auth, 'accounting', 'create'),
+      /** La grilla común se edita en el campamento que la tiene (el del Grupo), no en el de cada unidad. */
+      canEditGrid: !camp.parentCampId && can(req.auth, 'camps', 'edit', u),
+      childCamps: children.map((c) => ({
+        id: c.id,
+        name: c.name,
+        status: c.status,
+        ownerUnit: c.ownerUnit,
+        enrolled: { members: childCounts.find((x) => x.camp_id === c.id)?.members ?? 0, adults: childCounts.find((x) => x.camp_id === c.id)?.adults ?? 0 },
+      })),
+      unitCampOptions,
     });
+  }),
+);
+
+// ---- Grilla común del campamento (la que baja Jefatura) ----
+campsRouter.put(
+  '/:id/grid',
+  ah(async (req, res) => {
+    const camp = await loadCamp(req.params.id);
+    assertCampPerm(req, camp, 'edit');
+    if (camp.parentCampId) throw badRequest('La grilla común se arma en el campamento del Grupo');
+    const { days } = parse(campGridSchema, req.body);
+    for (const d of days) if (d.date < camp.startDate || d.date > camp.endDate) throw badRequest(`El ${formatDate(d.date)} no es un día del campamento`);
+    if (new Set(days.map((d) => d.date)).size !== days.length) throw badRequest('Hay un día repetido');
+    await sequelize.transaction(async (transaction) => {
+      await CampDay.destroy({ where: { campId: camp.id }, transaction });
+      for (const d of days) {
+        // Un día sin nada no se guarda
+        if (!d.items.length && !d.serviceUnitIds.length && !d.serviceText && !d.theme && !d.notes) continue;
+        const items = [...d.items].sort((a, b) => campDayMinute(a.time) - campDayMinute(b.time));
+        await CampDay.create({ campId: camp.id, date: d.date, serviceUnitIds: d.serviceUnitIds, serviceText: d.serviceText, theme: d.theme, items, notes: d.notes }, { transaction });
+      }
+      await writeAudit({ action: 'update', entity: 'Camp', entityId: camp.id, summary: `Grilla común de ${camp.name}: ${days.length} días` }, transaction);
+    });
+    res.json(await gridOf(camp));
+  }),
+);
+
+/** Desde el campamento del Grupo: arma el campamento de una unidad que cuelga de él (con sus fechas y su lugar). */
+campsRouter.post(
+  '/:id/unit-camp',
+  ah(async (req, res) => {
+    const parent = await loadCamp(req.params.id);
+    if (parent.ownerUnitId || parent.parentCampId) throw badRequest('Solo se arma desde un campamento del Grupo');
+    const unitId = String(req.body?.unitId ?? '');
+    const unit = unitId ? await Unit.findByPk(unitId) : null;
+    if (!unit) throw badRequest('Elegí la unidad');
+    assertCan(req, 'camps', 'create', unit.id);
+    const existing = await Camp.findOne({ where: { parentCampId: parent.id, ownerUnitId: unit.id }, attributes: ['id'] });
+    if (existing) throw badRequest(`${unit.name} ya tiene su campamento dentro de este`);
+    const child = await sequelize.transaction(async (transaction) => {
+      const c = await Camp.create(
+        {
+          name: `${parent.name} · ${unit.name}`,
+          type: parent.type,
+          ownerUnitId: unit.id,
+          parentCampId: parent.id,
+          startDate: parent.startDate,
+          endDate: parent.endDate,
+          campSiteId: parent.campSiteId,
+          place: parent.place,
+          cost: 0,
+          transportCompany: parent.transportCompany,
+          transportContact: parent.transportContact,
+          transportSchedule: parent.transportSchedule,
+          transportNotes: parent.transportNotes,
+          status: 'borrador',
+        },
+        { transaction },
+      );
+      await setUnits(c.id, [unit.id], transaction);
+      await joinParent(parent.id, unit.id, transaction);
+      await writeAudit({ action: 'create', entity: 'Camp', entityId: c.id, summary: `${c.name}: campamento de ${unit.name} dentro de «${parent.name}»` }, transaction);
+      return c;
+    });
+    void notifyCampReferents(req, child, [unit.id]);
+    res.status(201).json({ id: child.id });
   }),
 );
 
@@ -542,6 +704,7 @@ campsRouter.put(
     const data = parse(campSchema, req.body);
     if (data.ownerUnitId !== camp.ownerUnitId) assertCan(req, 'camps', 'edit', data.ownerUnitId);
     if (camp.status === 'rendido') throw badRequest('El campamento ya está rendido');
+    await checkParent(data.parentCampId, data.ownerUnitId, camp.id);
     const oldCost = camp.cost;
     const oldUnitIds = [...new Set([...(camp.ownerUnitId ? [camp.ownerUnitId] : []), ...campUnitIds(camp)])];
     const newUnitIds = [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...data.unitIds])];
@@ -549,6 +712,7 @@ campsRouter.put(
       const { unitIds, ...fields } = data;
       await camp.update(fields, { transaction });
       await setUnits(camp.id, [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...unitIds])], transaction);
+      await joinParent(data.parentCampId, data.ownerUnitId, transaction);
       // Si cambió el costo, se actualiza a los inscriptos que tenían el costo anterior (y sus cargos)
       if (Math.abs(oldCost - data.cost) > 0.001) {
         const enrs = await CampEnrollment.findAll({ where: { campId: camp.id, memberId: { [Op.ne]: null } }, transaction });
@@ -776,7 +940,8 @@ campsRouter.post(
     assertCan(req, 'camps', 'create', src.ownerUnitId);
     const unitIds = [...new Set([...(src.ownerUnitId ? [src.ownerUnitId] : []), ...campUnitIds(src)])];
     const shift = Math.round((new Date(`${d.startDate}T12:00:00Z`).getTime() - new Date(`${src.startDate}T12:00:00Z`).getTime()) / 86_400_000);
-    const copied = { permit: false, budget: 0, menu: 0, shopping: 0, days: 0, daysSkipped: 0 };
+    const copied = { permit: false, budget: 0, menu: 0, shopping: 0, days: 0, daysSkipped: 0, gridDays: 0 };
+    await checkParent(d.parentCampId, src.ownerUnitId);
 
     // El permiso: todo lo cargado, menos las fechas (son las nuevas) y cuándo se le avisó al Director/a de Zona
     let permit: Record<string, unknown> | null = null;
@@ -810,6 +975,19 @@ campsRouter.post(
         { transaction },
       );
       await setUnits(c.id, unitIds, transaction);
+      if (d.parentCampId) {
+        await c.update({ parentCampId: d.parentCampId }, { transaction });
+        await joinParent(d.parentCampId, src.ownerUnitId, transaction);
+      }
+      // La grilla común (servicios, valor del día y momentos de todos), corrida a las fechas nuevas
+      if (d.grid && !src.parentCampId) {
+        for (const g of await CampDay.findAll({ where: { campId: src.id }, transaction })) {
+          const date = addDays(g.date, shift);
+          if (date > d.endDate) continue;
+          await CampDay.create({ campId: c.id, date, serviceUnitIds: g.serviceUnitIds, serviceText: g.serviceText, theme: g.theme, items: g.items, notes: g.notes }, { transaction });
+          copied.gridDays++;
+        }
+      }
       if (d.budget) {
         for (const l of await CampBudgetLine.findAll({ where: { campId: src.id }, order: [['sortOrder', 'ASC'], ['createdAt', 'ASC']], transaction })) {
           await CampBudgetLine.create(
@@ -918,18 +1096,25 @@ campsRouter.get(
 
     // Programa: un cuadro por día (y por unidad, si participa más de una)
     const days: PlanDay[] = [];
-    const dates = [...new Set(program.days.map((d) => d.date))].sort();
+    const grid = program.grid.days;
+    const dates = [...new Set([...program.days.map((d) => d.date), ...grid.map((g) => g.date)])].sort();
     for (const date of dates) {
-      for (const u of units) {
-        const day = program.days.find((d) => d.date === date && d.unitId === u.id);
-        if (!day || !day.items.length) continue;
+      const gday = grid.find((g) => g.date === date) ?? null;
+      for (const u of units.length ? units : [null]) {
+        const day = u ? program.days.find((d) => d.date === date && d.unitId === u.id) : undefined;
+        if (!day?.items.length && !gday?.items.length) continue;
         const [y, m, d] = ymd(date);
         const weekday = WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
         days.push({
-          heading: `Programa ${weekday.toLowerCase()} ${d}/${m}${multi ? ` · ${u.name}` : ''}`,
-          bar: `${d}/${m}/${y} ${weekday}`,
-          notes: day.notes,
-          items: day.items.map((i) => {
+          heading: `Programa ${weekday.toLowerCase()} ${d}/${m}${multi && u ? ` · ${u.name}` : ''}`,
+          bar: `${d}/${m}/${y} ${weekday}${gday?.serviceLabel ? ` · Servicio: ${gday.serviceLabel}` : ''}`,
+          notes: [gday?.theme, gday?.notes, day?.notes].filter(Boolean).join('\n') || null,
+          items: [
+            // Lo del Grupo que la unidad no tiene ya cargado a la misma hora
+            ...(gday?.items ?? [])
+              .filter((g) => !(day?.items ?? []).some((i) => sameMoment({ time: i.time, title: i.title ?? i.sheet?.name ?? null }, g)))
+              .map((g) => ({ time: g.time.replace(/^0(\d:)/, '$1'), what: g.title, who: 'Todos', materials: '', notes: '', sort: campDayMinute(g.time) })),
+            ...(day?.items ?? []).map((i) => {
             const who = i.responsible ? `${i.responsible.firstName} ${i.responsible.lastName}` : (i.responsibleText ?? '');
             // Momentos viejos: el responsable y los materiales venían escritos en las notas
             const old = splitMeetingNotes(i.notes, { who: !!who, materials: !!i.materials });
@@ -939,8 +1124,12 @@ campsRouter.get(
               who: who || old.who,
               materials: i.materials || old.materials,
               notes: [i.sheet && i.title && i.title !== i.sheet.name ? i.title : '', old.notes].filter(Boolean).join(' · '),
+              sort: i.time ? campDayMinute(i.time) : 9999,
             };
           }),
+          ]
+            .sort((p, q) => p.sort - q.sort)
+            .map(({ sort: _s, ...rest }) => rest),
         });
       }
     }

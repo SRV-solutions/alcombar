@@ -1,4 +1,4 @@
-import type { Branch, CampPermitValues, CampRubro, CampStatus, CampType, DocStatus, Meal, SignatureData } from '@shared';
+import type { Branch, CampModelItem, CampPermitValues, CampRubro, CampStatus, CampType, DocStatus, Meal, SignatureData } from '@shared';
 import type { UnitRef } from '../../lib/types';
 import type { MovementRow } from '../accounting/types';
 import type { AdultMini } from '../events/types';
@@ -13,6 +13,8 @@ export interface CampListItem {
   status: CampStatus;
   cost: number;
   ownerUnit: UnitRef | null;
+  /** Si es el campamento de una unidad dentro del campamento del Grupo. */
+  parentCampId: string | null;
   units: UnitRef[];
   place: string | null;
   responsible: AdultMini | null;
@@ -131,6 +133,40 @@ export interface CampDetail {
   canDelete: boolean;
   canApprove: boolean;
   canRecord: boolean;
+  /** El campamento del Grupo del que cuelga (el de una unidad dentro del anual). */
+  parentCampId: string | null;
+  parentCamp: { id: string; name: string; startDate: string; endDate: string } | null;
+  /** Campamento del Grupo: los de cada unidad que cuelgan de él. */
+  childCamps: { id: string; name: string; status: CampStatus; ownerUnit: UnitRef | null; enrolled: { members: number; adults: number } }[];
+  /** Unidades para las que puede armar su campamento dentro de este (si es del Grupo). */
+  unitCampOptions: (UnitRef & { code: string })[];
+  canEditGrid: boolean;
+}
+
+/** Un día de la grilla común del Grupo. */
+export interface GridDay {
+  date: string;
+  serviceUnitIds: string[];
+  serviceText: string | null;
+  serviceLabel: string;
+  theme: string | null;
+  items: { time: string; title: string; durationMin: number | null }[];
+  notes: string | null;
+}
+/** La grilla que rige un campamento: la suya o la del campamento del Grupo del que cuelga. */
+export interface CampGrid {
+  campId: string | null;
+  campName: string | null;
+  own: boolean;
+  days: GridDay[];
+}
+/** El día modelo de los campamentos (lo define Jefatura). */
+export interface ModelDay {
+  items: CampModelItem[];
+  custom: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  canEdit: boolean;
 }
 
 /** Permiso de Acampe: lo cargado a mano (o propuesto por la app) y lo que sale solo del campamento. */
@@ -174,4 +210,5 @@ export interface CampProgram {
   units: { unit: UnitRef; canView: boolean; canEdit: boolean }[];
   days: { id: string; unitId: string; date: string; notes: string | null; items: CampProgramItem[] }[];
   sheets: { id: string; code: string; name: string; date: string | null; status: string; unitId: string | null; inSchedule: boolean }[];
+  grid: CampGrid;
 }

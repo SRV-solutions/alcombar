@@ -454,6 +454,26 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'campamento-del-grupo',
+    title: 'Campamento anual: el del Grupo y el de cada unidad',
+    description:
+      'Jefatura crea el campamento del Grupo y arma la grilla común: qué unidad está de servicio cada día, el valor o testimonio del día y los momentos de todos (comidas, izado, arrío, celebración, silencio). Cada unidad arma su campamento dentro de ese («Armar el de mi unidad»): ahí van sus inscriptos, presupuesto, permiso y cronograma, y la grilla le aparece fija.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['campamento anual', 'campamento largo', 'grilla', 'servicio', 'de servicio', 'jefatura', 'valor del día', 'testimonio', 'campamento del grupo'],
+    show: can('camps', 'view'),
+  },
+  {
+    id: 'dia-modelo',
+    title: 'Día modelo de los campamentos',
+    description:
+      'Campamentos → «Día modelo»: diana, comidas, izado, arrío, celebración y silencio con sus horarios. Lo define Jefatura. En el cronograma de un día de campamento, «Traer el día modelo» los agrega: el primer día sin desayuno y desde la concentración, el último hasta la vuelta.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['día modelo', 'horarios', 'comidas', 'desayuno', 'almuerzo', 'merienda', 'cena', 'diana', 'silencio', 'izado', 'arrío'],
+    show: can('camps', 'view'),
+  },
+  {
     id: 'duplicar-campamento',
     title: 'Duplicar un campamento',
     description:
