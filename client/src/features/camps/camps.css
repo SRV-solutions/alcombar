@@ -101,3 +101,9 @@
   .grid-item { grid-template-columns: 96px minmax(0, 1fr) 40px; }
   .grid-item input[type='number'] { grid-column: 1 / 2; }
 }
+
+/* Caja de la unidad: lo paga el fondo */
+.fund-line { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; }
+.box-accounts { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.box-accounts li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.box-accounts li:last-child { border-bottom: 0; }

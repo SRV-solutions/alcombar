@@ -10,7 +10,7 @@ import { useAuth } from '../../lib/auth';
 import { applyServerErrors } from '../../lib/forms';
 import { adultName, useAdults, useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Select, Textarea, UnitBadge, type Tone } from '../../components/ui';
+import { Badge, Button, Card, Checkbox, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Select, Textarea, UnitBadge, type Tone } from '../../components/ui';
 import { ModelDayDialog } from './ModelDay';
 import type { CampDetail, CampListItem, CampSiteRow } from './types';
 import '../accounting/accounting.css';
@@ -151,6 +151,7 @@ export function campToInput(c: CampDetail): CampInput {
     transportNotes: c.transportNotes ?? '',
     materials: c.materials ?? '',
     parentCampId: c.parentCampId ?? '',
+    paidByFund: c.paidByFund,
   };
 }
 
@@ -184,6 +185,7 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
           transportNotes: '',
           materials: '',
           parentCampId: '',
+          paidByFund: false,
         },
   });
   const e = formState.errors;
@@ -193,6 +195,7 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
   const end = watch('endDate');
   const siteId = watch('campSiteId');
   const parentId = watch('parentCampId');
+  const paidByFund = watch('paidByFund');
   // Campamentos del Grupo (sin unidad) de ese año y el siguiente, para colgar de uno el de la unidad
   const parentYear = Number((start || camp?.startDate || new Date().toISOString()).slice(0, 4));
   const groupCamps = useQuery({
@@ -350,9 +353,19 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
             <strong>{adultName(chief)}</strong> no tiene registrada la Insignia de Madera en Programa, que es requisito para ser Jefe/a de Campo. Podés guardarlo igual, pero revisalo (o cargale la formación en su ficha si ya la tiene).
           </div>
         ) : null}
-        <Field label="Costo por protagonista" error={e.cost?.message} hint="Se carga como cargo en la cuenta de cada inscripto">
-          <Input type="number" step="0.01" min="0" {...register('cost')} invalid={!!e.cost} />
-        </Field>
+        {owner ? (
+          <Field label="¿Quién lo paga?" error={e.paidByFund?.message}>
+            <Checkbox
+              label="Lo paga el fondo de programa de la unidad (a los chicos no se les cobra)"
+              {...register('paidByFund', { onChange: (ev) => ev.target.checked && setValue('cost', 0) })}
+            />
+          </Field>
+        ) : null}
+        {!paidByFund || !owner ? (
+          <Field label="Costo por protagonista" error={e.cost?.message} hint="Se carga como cargo en la cuenta de cada inscripto">
+            <Input type="number" step="0.01" min="0" {...register('cost')} invalid={!!e.cost} />
+          </Field>
+        ) : null}
         <Field label="Descripción / objetivos" full>
           <Textarea rows={3} {...register('description')} />
         </Field>

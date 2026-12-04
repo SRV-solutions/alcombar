@@ -141,6 +141,21 @@ export interface CampDetail {
   /** Unidades para las que puede armar su campamento dentro de este (si es del Grupo). */
   unitCampOptions: (UnitRef & { code: string })[];
   canEditGrid: boolean;
+  /** Lo paga el fondo de programa de la unidad. */
+  paidByFund: boolean;
+  /** Si lo paga el fondo: cómo viene la caja de la unidad (solo si la puede ver). */
+  fund: UnitForecast | null;
+}
+
+/** La caja de una unidad: saldo, fondo de programa del año, campamentos que paga y lo que queda. */
+export interface UnitForecast {
+  year: number;
+  balance: number;
+  accounts: { id: string; name: string; type: string; holder: string | null; active: boolean; balance: number }[];
+  fund: { share: number; monthly: number; hasPlan: boolean; cuotas: number; accrued: number; delivered: number; pending: number };
+  camps: { id: string; name: string; startDate: string; endDate: string; status: CampStatus; planned: number; spent: number; remaining: number }[];
+  committed: number;
+  available: number;
 }
 
 /** Un día de la grilla común del Grupo. */

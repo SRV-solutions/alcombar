@@ -158,6 +158,15 @@ export const accountTransferSchema = z.object({
   amount: positiveAmount,
   description: optStr(300),
 });
+/** Entregar a una unidad su fondo de programa: una transferencia de una cuenta del Grupo a la caja de la unidad. */
+export const programFundDeliverSchema = z.object({
+  unitId: z.string().uuid('Elegí la unidad'),
+  year: z.coerce.number().int().min(2000).max(2100),
+  date: reqDate,
+  fromAccountId: z.string().uuid('Elegí de qué cuenta del Grupo sale'),
+  toAccountId: z.string().uuid('Elegí la caja de la unidad'),
+  amount: positiveAmount,
+});
 export const voidSchema = z.object({ date: optDate, reason: optStr(300) });
 export const periodCloseSchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
@@ -171,6 +180,8 @@ export const budgetSchema = z.object({
 
 export const feePlanSchema = z.object({
   monthlyAmount: amount,
+  /** De cada cuota, cuánto va al fondo de programa de la unidad. */
+  programShare: amount.default(0),
   months: z.array(z.coerce.number().int().min(1).max(12)).max(12),
   affiliationAmount: amount,
   siblingDiscountPct: pct.default(0),
@@ -251,6 +262,8 @@ export const campSchema = z
     materials: optStr(3000),
     /** Si es el campamento de una unidad dentro del campamento del Grupo (el anual). */
     parentCampId: optUuid,
+    /** Lo paga el fondo de programa de la unidad: a los chicos no se les cobra (el costo queda en $ 0). */
+    paidByFund: z.boolean().default(false),
   })
   .refine((c) => c.endDate >= c.startDate, { path: ['endDate'], message: 'Tiene que ser igual o posterior al inicio' });
 export const enrollSchema = z.object({

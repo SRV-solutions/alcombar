@@ -454,6 +454,16 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'caja-unidad',
+    title: 'Caja de la unidad y fondo de programa',
+    description:
+      'Tesorería → «Caja de la unidad»: lo que tiene la unidad, el fondo de programa del año (de cada cuota pagada, lo que Tesorería fija para el programa de la unidad), lo que el Grupo ya le entregó y lo que falta, los campamentos que paga el fondo y si alcanza. La ven todos los educadores de la unidad; la manejan el Jefe de Unidad y quien lleva sus finanzas.',
+    path: '/contabilidad/caja-unidad',
+    section: 'Tesorería',
+    keywords: ['caja', 'caja de la unidad', 'fondo', 'fondo de programa', 'plata de la unidad', 'saldo', 'entregar fondo', 'lo paga el fondo', 'cuota', 'programa'],
+    show: can('accounting', 'view'),
+  },
+  {
     id: 'campamento-del-grupo',
     title: 'Campamento anual: el del Grupo y el de cada unidad',
     description:

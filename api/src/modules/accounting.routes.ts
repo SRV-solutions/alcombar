@@ -24,6 +24,7 @@ import {
   MONTH_NAMES,
   paymentSchema,
   periodCloseSchema,
+  programFundDeliverSchema,
   round2,
   todayIso,
   transactionSchema,
@@ -53,6 +54,7 @@ import {
 } from '../models/treasury';
 import { accountOr400, assertAccount, canAccount, scopedAccountIds } from '../lib/accountAccess';
 import { writeAudit } from '../lib/audit';
+import { programFund, unitForecast } from '../lib/unitBox';
 import { currentContext } from '../lib/context';
 import { sendCsv, toCsv } from '../lib/csv';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
@@ -747,11 +749,79 @@ accountingRouter.put(
     const year = Number(req.params.year);
     if (!year || year < 2000 || year > 2100) throw badRequest('Año inválido');
     const data = parse(feePlanSchema, req.body);
+    if (data.programShare > data.monthlyAmount) throw badRequest('Revisá los datos', { programShare: 'No puede ser más que la cuota' });
     const months = [...new Set(data.months)].sort((a, b) => a - b);
     const plan = await FeePlan.findOne({ where: { year } });
     if (plan) await plan.update({ ...data, months });
     else await FeePlan.create({ ...data, months, year });
     res.json({ ok: true });
+  }),
+);
+
+// ===================================================================
+// Caja de la unidad y fondo de programa
+// ===================================================================
+/**
+ * La caja de una unidad: saldo de sus cuentas, el fondo de programa del año (cuánto le corresponde por las cuotas
+ * pagadas, cuánto se le entregó y cuánto falta), los campamentos que paga el fondo y si alcanza. Sin unidad: las
+ * unidades que puede ver y, para quien lleva las cuentas del Grupo, el fondo de todas.
+ */
+accountingRouter.get(
+  '/unit-box',
+  ah(async (req, res) => {
+    const year = Number(req.query.year) || new Date().getFullYear();
+    const viewable = unitsWith(req.auth, 'accounting', 'view');
+    if (viewable !== 'all' && !viewable.length) throw forbidden();
+    const units = await Unit.findAll({ where: { active: true, ...(viewable === 'all' ? {} : { id: viewable }) }, attributes: unitAttrs, order: [['name', 'ASC']] });
+    const unitId = String(req.query.unitId ?? '');
+    const groupWide = viewable === 'all';
+    const fundAll = groupWide ? await programFund(year, units.map((u) => u.id)) : null;
+    const base = {
+      year,
+      units,
+      groupWide,
+      canDeliver: canGroupWide(req.auth, 'accounting', 'create'),
+      fundTable: fundAll
+        ? { share: fundAll.share, hasPlan: fundAll.hasPlan, rows: units.map((u) => ({ unit: u, ...(fundAll.rows.get(u.id) ?? { cuotas: 0, accrued: 0, delivered: 0, pending: 0 }) })) }
+        : null,
+    };
+    if (!unitId) return res.json({ ...base, box: null });
+    if (!can(req.auth, 'accounting', 'view', unitId)) throw forbidden('Esa caja es de otra unidad');
+    const unit = units.find((u) => u.id === unitId) ?? (await Unit.findByPk(unitId, { attributes: unitAttrs }));
+    if (!unit) throw notFound('Unidad inexistente');
+    const forecast = await unitForecast(unitId, year);
+    const ids = forecast.accounts.map((a) => a.id);
+    const recent = ids.length ? await Movement.findAll({ where: { accountId: ids }, include: movementInclude, order: [['date', 'DESC'], ['createdAt', 'DESC']], limit: 12 }) : [];
+    const managers = (await unitManagers([unitId])).get(unitId) ?? [];
+    res.json({
+      ...base,
+      box: { unit, ...forecast, managers, recent, canRecord: can(req.auth, 'accounting', 'create', unitId), canCreateAccount: can(req.auth, 'accounting', 'create', unitId) },
+    });
+  }),
+);
+
+/** Entregar el fondo de programa a una unidad: transferencia de una cuenta del Grupo a la caja de la unidad. */
+accountingRouter.post(
+  '/program-fund/deliver',
+  ah(async (req, res) => {
+    if (!canGroupWide(req.auth, 'accounting', 'create')) throw forbidden('El fondo lo entrega quien lleva las cuentas del Grupo');
+    const d = parse(programFundDeliverSchema, req.body);
+    const [from, to, unit] = await Promise.all([accountOr400(d.fromAccountId, 'fromAccountId'), accountOr400(d.toAccountId, 'toAccountId'), Unit.findByPk(d.unitId)]);
+    if (!unit) throw badRequest('Revisá los datos', { unitId: 'Unidad inexistente' });
+    if (from.unitId) throw badRequest('Revisá los datos', { fromAccountId: 'Tiene que ser una cuenta del Grupo' });
+    if (to.unitId !== unit.id) throw badRequest('Revisá los datos', { toAccountId: `Tiene que ser una cuenta de ${unit.name}` });
+    assertAccount(req.auth, 'create', from);
+    assertAccount(req.auth, 'create', to);
+    await assertOpen(d.date);
+    const group = crypto.randomUUID();
+    const desc = `Fondo de programa ${d.year} · ${unit.name}`;
+    await sequelize.transaction(async (transaction) => {
+      const legs = { date: d.date, amount: d.amount, description: desc, transferGroup: group, createdByUserId: currentContext().userId, categoryId: null, programFundYear: d.year };
+      await Movement.create({ ...legs, kind: 'egreso', accountId: from.id }, { transaction });
+      await Movement.create({ ...legs, kind: 'ingreso', accountId: to.id }, { transaction });
+      await writeAudit({ action: 'create', entity: 'Movement', entityId: null, summary: `${desc}: $ ${d.amount}` }, transaction);
+    });
+    res.status(201).json({ ok: true });
   }),
 );
 

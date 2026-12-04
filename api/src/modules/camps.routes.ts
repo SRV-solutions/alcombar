@@ -67,6 +67,7 @@ import { notifyReferents } from '../lib/notify';
 import { currentContext } from '../lib/context';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { campProgram, gridOf } from '../lib/campProgram';
+import { unitForecast } from '../lib/unitBox';
 import { buildPermit, permitPdfData, permitToStore, savedSignatureOf, type PermitSignature } from '../lib/campPermit';
 import { ActivitySheet, MeetingItem, MeetingProgram } from '../models/program';
 import { campPermitPdf } from '../lib/campPermitPdf';
@@ -437,6 +438,11 @@ campsRouter.post(
     const data = parse(campSchema, req.body);
     assertCan(req, 'camps', 'create', data.ownerUnitId);
     await checkParent(data.parentCampId, data.ownerUnitId);
+    // Lo paga el fondo de la unidad: a los chicos no se les cobra
+    if (data.paidByFund) {
+      if (!data.ownerUnitId) throw badRequest('Revisá los datos', { paidByFund: 'Solo un campamento de una unidad lo paga su fondo' });
+      data.cost = 0;
+    }
     const unitIds = [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...data.unitIds])];
     const camp = await sequelize.transaction(async (transaction) => {
       const { unitIds: _u, ...fields } = data;
@@ -618,6 +624,8 @@ campsRouter.get(
       canRecord: can(req.auth, 'accounting', 'create'),
       /** La grilla común se edita en el campamento que la tiene (el del Grupo), no en el de cada unidad. */
       canEditGrid: !camp.parentCampId && can(req.auth, 'camps', 'edit', u),
+      /** Si lo paga el fondo: cómo viene la caja de la unidad (solo para quien la puede ver). */
+      fund: camp.paidByFund && u && can(req.auth, 'accounting', 'view', u) ? await unitForecast(u, Number(camp.startDate.slice(0, 4))) : null,
       childCamps: children.map((c) => ({
         id: c.id,
         name: c.name,
@@ -705,6 +713,10 @@ campsRouter.put(
     if (data.ownerUnitId !== camp.ownerUnitId) assertCan(req, 'camps', 'edit', data.ownerUnitId);
     if (camp.status === 'rendido') throw badRequest('El campamento ya está rendido');
     await checkParent(data.parentCampId, data.ownerUnitId, camp.id);
+    if (data.paidByFund) {
+      if (!data.ownerUnitId) throw badRequest('Revisá los datos', { paidByFund: 'Solo un campamento de una unidad lo paga su fondo' });
+      data.cost = 0;
+    }
     const oldCost = camp.cost;
     const oldUnitIds = [...new Set([...(camp.ownerUnitId ? [camp.ownerUnitId] : []), ...campUnitIds(camp)])];
     const newUnitIds = [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...data.unitIds])];
@@ -970,6 +982,7 @@ campsRouter.post(
           transportNotes: src.transportNotes,
           materials: src.materials,
           status: 'borrador',
+          paidByFund: src.paidByFund,
           permit,
         },
         { transaction },

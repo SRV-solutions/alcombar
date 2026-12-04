@@ -226,7 +226,7 @@ function DataTab({ c }: { c: CampDetail }) {
             ) : null}
           </dd>
           <dt>Costo por protagonista</dt>
-          <dd>{formatMoney(c.cost)}</dd>
+          <dd>{c.paidByFund ? <Badge tone="ok">Lo paga el fondo de programa de la unidad</Badge> : formatMoney(c.cost)}</dd>
           <dt>Descripción</dt>
           <dd style={{ whiteSpace: 'pre-wrap' }}>{c.description ?? '—'}</dd>
           {c.status === 'rendido' ? (

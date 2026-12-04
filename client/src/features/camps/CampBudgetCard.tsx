@@ -186,7 +186,9 @@ export function CampBudgetCard({ c, refetch, editable }: { c: CampDetail; refetc
         <div className="bud-foot">
           {members ? (
             <span>
-              Entre los {members} protagonistas inscriptos: <strong>{money(Math.ceil(total / members))}</strong> cada uno
+              {c.paidByFund ? 'Lo paga el fondo de programa: equivale a ' : members === 1 ? 'Para el protagonista inscripto: ' : `Entre los ${members} protagonistas inscriptos: `}
+              <strong>{money(Math.ceil(total / members))}</strong>
+              {c.paidByFund ? ' por protagonista' : members === 1 ? '' : ' cada uno'}
               {c.cost > 0 ? <span className="muted"> (el costo cargado es {money(c.cost)})</span> : null}
             </span>
           ) : (

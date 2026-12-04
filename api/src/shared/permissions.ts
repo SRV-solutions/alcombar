@@ -269,6 +269,10 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'progression:view',
       'progression:edit@unit',
       'fees:view@unit',
+      // Maneja la caja de su unidad
+      'accounting:view@unit',
+      'accounting:create@unit',
+      'accounting:edit@unit',
       'events:view',
       'camps:view',
       'camps:create@unit',
@@ -307,6 +311,8 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'progression:view',
       'progression:edit@unit',
       'fees:view@unit',
+      // Ve la caja de su unidad (la manejan el Jefe de Unidad y quien lleva sus finanzas)
+      'accounting:view@unit',
       'events:view',
       'camps:view@unit',
       'inventory:view',

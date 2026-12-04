@@ -827,6 +827,12 @@ export const TUTORIALS: Tutorial[] = [
         text: 'Con "Registrar ingreso" o "Registrar gasto" lo cargás. Si es de un evento o campamento, lo vinculás y queda en su rendición. Para pasar plata entre cuentas (o a la caja de una unidad) está "Transferencia".',
       },
       {
+        target: nav('/contabilidad/caja-unidad'),
+        pose: 'point',
+        title: 'Caja de la unidad',
+        text: 'La plata de cada unidad y su fondo de programa: de cada cuota pagada, la parte que fijás en el plan de cuotas va al programa de la unidad del chico. Ahí ves cuánto le corresponde a cada una, se lo entregás con «Entregar» y la unidad ve si le alcanza para los campamentos que paga el fondo.',
+      },
+      {
         pose: 'think',
         title: 'Corregir sin borrar',
         text: 'Si te equivocaste en un mes ya cerrado, se usa "Anular": crea un contra-asiento con fecha de hoy y queda el registro de todo.',

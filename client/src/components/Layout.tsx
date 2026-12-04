@@ -19,6 +19,7 @@ import {
   Compass,
   FileText,
   Landmark,
+  PiggyBank,
   Library,
   Mountain,
   PartyPopper,
@@ -124,6 +125,7 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
     title: 'Tesorería',
     icon: <Wallet />,
     items: [
+      { to: '/contabilidad/caja-unidad', label: 'Caja de la unidad', icon: <PiggyBank />, perm: ['accounting', 'view'] },
       { to: '/contabilidad', label: 'Contabilidad', icon: <Landmark />, perm: ['accounting', 'view'], end: true },
       { to: '/contabilidad/cuotas', label: 'Cuotas y pagos', icon: <Coins />, perm: ['fees', 'view'] },
       { to: '/eventos', label: 'Eventos', icon: <PartyPopper />, perm: ['events', 'view'] },

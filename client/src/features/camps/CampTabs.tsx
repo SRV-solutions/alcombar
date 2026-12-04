@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CheckCircle2, Pencil, Plus, Printer, RotateCcw, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -64,6 +65,7 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         <Stat label="Ingresos reales" value={formatMoney(t.realIncome)} hint={`Cobrado de inscripciones ${formatMoney(t.collected)} de ${formatMoney(t.expectedIncome)}`} tone="ok" />
         <Stat label="Resultado" value={formatMoney(t.resultado)} tone={t.resultado >= 0 ? 'ok' : 'danger'} />
       </div>
+      {c.paidByFund ? <FundCard c={c} /> : null}
       <CampBudgetCard c={c} refetch={refetch} editable={editable} />
       <div>
         <Card title="Por rubro: presupuesto vs. real" bodyClass="table-wrap">
@@ -212,6 +214,55 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         />
       ) : null}
     </div>
+  );
+}
+
+/** Lo paga el fondo de programa de la unidad: cómo viene la caja y si alcanza para lo previsto. */
+function FundCard({ c }: { c: CampDetail }) {
+  const f = c.fund;
+  const m = (n: number) => formatMoney(n).replace(/,00$/, '');
+  if (!f) {
+    return (
+      <div className="alert alert-info">
+        Este campamento lo paga el fondo de programa de la unidad: a los chicos no se les cobra. La caja de la unidad la ven sus educadores en «Caja de la unidad».
+      </div>
+    );
+  }
+  const mine = f.camps.find((x) => x.id === c.id);
+  const others = f.camps.filter((x) => x.id !== c.id);
+  return (
+    <Card title="Lo paga el fondo de programa">
+      <div className="fund-line">
+        <span>
+          Caja de la unidad: <strong>{m(f.balance)}</strong>
+        </span>
+        {f.fund.pending > 0 ? (
+          <span>
+            + falta recibir del fondo {f.year}: <strong>{m(f.fund.pending)}</strong>
+          </span>
+        ) : null}
+        <span>
+          − falta gastar en este campamento: <strong>{m(mine?.remaining ?? 0)}</strong>
+        </span>
+        {others.length ? (
+          <span>
+            − en {others.length === 1 ? 'otro campamento' : `otros ${others.length}`} del fondo: <strong>{m(others.reduce((x, o) => x + o.remaining, 0))}</strong>
+          </span>
+        ) : null}
+      </div>
+      <div className={`alert ${f.available >= 0 ? 'alert-ok' : 'alert-warn'}`} style={{ marginBottom: 0 }}>
+        {f.available >= 0 ? (
+          <>
+            <strong>Alcanza:</strong> quedan {m(f.available)} después de lo previsto.
+          </>
+        ) : (
+          <>
+            <strong>No alcanza:</strong> faltan {m(-f.available)} para cubrir lo previsto.
+          </>
+        )}{' '}
+        <Link to={`/contabilidad/caja-unidad?unidad=${c.ownerUnitId}&anio=${f.year}`}>Ver la caja de la unidad</Link>
+      </div>
+    </Card>
   );
 }
 

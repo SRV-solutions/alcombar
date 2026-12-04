@@ -89,6 +89,8 @@ export class Movement extends Model {
   declare paymentId: string | null;
   declare transferGroup: string | null;
   declare reversesId: string | null;
+  /** La transferencia del Grupo a una unidad es la entrega de su fondo de programa de ese año. */
+  declare programFundYear: number | null;
   declare voided: boolean;
   declare createdByUserId: string | null;
   declare createdAt: Date;
@@ -107,6 +109,7 @@ Movement.init(
     campRubro: STRING(20),
     transferGroup: UUID,
     reversesId: UUID,
+    programFundYear: INTEGER,
     voided: { type: BOOLEAN, allowNull: false, defaultValue: false },
     ...soft,
   },
@@ -167,6 +170,8 @@ export class FeePlan extends Model {
   declare monthlyAmount: number;
   declare months: number[];
   declare affiliationAmount: number;
+  /** De cada cuota, cuánto va al fondo de programa de la unidad del protagonista. */
+  declare programShare: number;
   declare siblingDiscountPct: number;
   declare dueDay: number;
   declare notes: string | null;
@@ -178,6 +183,7 @@ FeePlan.init(
     monthlyAmount: money('monthlyAmount'),
     months: { type: JSONB, allowNull: false, defaultValue: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
     affiliationAmount: money('affiliationAmount'),
+    programShare: money('programShare'),
     siblingDiscountPct: { type: INTEGER, allowNull: false, defaultValue: 0 },
     dueDay: { type: INTEGER, allowNull: false, defaultValue: 10 },
     notes: TEXT,
@@ -399,6 +405,8 @@ export class Camp extends Model {
   declare permit: Record<string, unknown> | null;
   /** Firma en pantalla del Jefe/a de Campo sobre el Permiso de Acampe (ver lib/campPermit). */
   declare permitSignature: Record<string, unknown> | null;
+  /** Lo paga el fondo de programa de la unidad: a los chicos no se les cobra. */
+  declare paidByFund: boolean;
   /** El campamento de una unidad que cuelga del campamento del Grupo (el anual). */
   declare parentCampId: string | null;
   declare parentCamp?: Camp | null;
@@ -432,6 +440,7 @@ Camp.init(
     renderedAt: DATE,
     permit: JSONB,
     permitSignature: JSONB,
+    paidByFund: { type: BOOLEAN, allowNull: false, defaultValue: false },
     ...soft,
   },
   { sequelize, tableName: 'camps', modelName: 'Camp' },

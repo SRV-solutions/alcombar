@@ -152,6 +152,7 @@ function DebtorsTab() {
 interface Plan {
   year: number;
   monthlyAmount: number;
+  programShare?: number;
   months: number[];
   affiliationAmount: number;
   siblingDiscountPct: number;
@@ -167,13 +168,14 @@ function PlanTab() {
   const toast = useToast();
   const [year, setYear] = useState(new Date().getFullYear());
   const q = usePlan(year);
-  const [d, setD] = useState({ monthlyAmount: '', affiliationAmount: '', siblingDiscountPct: '0', dueDay: '10', notes: '', months: [] as number[] });
+  const [d, setD] = useState({ monthlyAmount: '', programShare: '', affiliationAmount: '', siblingDiscountPct: '0', dueDay: '10', notes: '', months: [] as number[] });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (q.data)
       setD({
         monthlyAmount: q.data.monthlyAmount ? String(q.data.monthlyAmount) : '',
+        programShare: q.data.programShare ? String(q.data.programShare) : '',
         affiliationAmount: q.data.affiliationAmount ? String(q.data.affiliationAmount) : '',
         siblingDiscountPct: String(q.data.siblingDiscountPct ?? 0),
         dueDay: String(q.data.dueDay ?? 10),
@@ -190,6 +192,7 @@ function PlanTab() {
     try {
       await api.put(`/accounting/fees/plans/${year}`, {
         monthlyAmount: Number(d.monthlyAmount || 0),
+        programShare: Number(d.programShare || 0),
         affiliationAmount: Number(d.affiliationAmount || 0),
         siblingDiscountPct: Number(d.siblingDiscountPct || 0),
         dueDay: Number(d.dueDay || 10),
@@ -225,6 +228,9 @@ function PlanTab() {
           <div className="form-grid" id="fees-plan-form">
             <Field label="Cuota mensual" required error={errors.monthlyAmount}>
               <Input type="number" min="0" step="0.01" value={d.monthlyAmount} disabled={!editable} onChange={(e) => setD({ ...d, monthlyAmount: e.target.value })} />
+            </Field>
+            <Field label="De cada cuota, para el programa de la unidad" hint="Lo que va al fondo de programa de la unidad del chico por cada cuota pagada (en «Caja de la unidad» se ve cuánto le corresponde a cada una)" error={errors.programShare}>
+              <Input type="number" min="0" step="0.01" value={d.programShare} disabled={!editable} onChange={(e) => setD({ ...d, programShare: e.target.value })} id="fees-program-share" />
             </Field>
             <Field label="Afiliación anual" hint="Se genera como un cargo aparte, una vez por año" error={errors.affiliationAmount}>
               <Input type="number" min="0" step="0.01" value={d.affiliationAmount} disabled={!editable} onChange={(e) => setD({ ...d, affiliationAmount: e.target.value })} />

@@ -3,6 +3,7 @@ import { useAuth } from '../../lib/auth';
 import { Empty, PageHeader } from '../../components/ui';
 import { AccountingHome } from './AccountingHome';
 import { FeesPage } from './FeesPage';
+import { UnitBoxPage } from './UnitBoxPage';
 import { ReceiptPage } from './ReceiptPage';
 import './accounting.css';
 
@@ -24,6 +25,7 @@ export function AccountingRoutes() {
     <Routes>
       <Route index element={accounting ? <AccountingHome /> : <Navigate to="cuotas" replace />} />
       <Route path="cuotas" element={fees ? <FeesPage /> : <NoAccess />} />
+      <Route path="caja-unidad" element={accounting ? <UnitBoxPage /> : <NoAccess />} />
       <Route path="recibos/:id" element={fees ? <ReceiptPage /> : <NoAccess />} />
       <Route path="*" element={<Navigate to="/contabilidad" replace />} />
     </Routes>
