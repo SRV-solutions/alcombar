@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarDays, ChevronDown, ExternalLink, FilePlus2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FilePlus2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
 import { formatDate, MEETING_RESPONSIBLE_PRESETS, meetingResponsibleLabel, meetingSchema, splitMeetingNotes } from '@shared';
 import { api, ApiError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -25,6 +25,23 @@ interface Row {
   notes: string;
   materials: string;
 }
+
+/** Las fechas de un campamento, de la primera a la última. */
+function campDates(from: string, to: string): string[] {
+  const out: string[] = [];
+  const d = new Date(`${from}T12:00:00Z`);
+  const end = new Date(`${to}T12:00:00Z`);
+  while (d <= end && out.length < 62) {
+    out.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+/** «Domingo 4 de enero» */
+const longDay = (isoDate: string) => {
+  const s = new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** El próximo sábado (o hoy, si es sábado). */
@@ -324,6 +341,19 @@ export function MeetingPage() {
     if (sorted !== rows) setRows(sorted);
     void persist(sorted, notes);
   };
+  /** Antes de irse a otro día o volver al campamento, se guarda lo que haya sin guardar (si falla, se queda). */
+  const leave = async (go: () => void) => {
+    if (canEdit && dirty) {
+      const sorted = sortByTime(rows);
+      if (!(await persist(sorted, notes, 'Programa guardado'))) return;
+    }
+    go();
+  };
+  // El campamento de este día: el que se eligió al entrar (?campamento=) o el primero que incluye la fecha
+  const camp = q.data?.camps?.find((c) => c.id === params.get('campamento')) ?? q.data?.camps?.[0] ?? null;
+  const campDays = camp ? campDates(camp.startDate, camp.endDate) : [];
+  const campDay = campDays.indexOf(date);
+  const backToCamp = camp ? `/campamentos/${camp.id}?tab=programa` : '';
   const adultById = new Map(adultOptions.map((a) => [a.id, a]));
   /** Lo que se ve de un momento cuando está plegado. */
   const summaryOf = (r: Row) => {
@@ -381,8 +411,13 @@ export function MeetingPage() {
   return (
     <>
       <PageHeader
-        title="Programa del sábado"
-        sub="La grilla de la reunión: qué se hace, a qué hora, quién lo lleva. Podés usar fichas de la unidad o momentos sueltos (formación, juego, merienda)."
+        title={camp ? 'Cronograma del campamento' : 'Programa del sábado'}
+        crumbs={camp ? [{ to: '/campamentos', label: 'Campamentos y salidas' }, { to: backToCamp, label: camp.name }] : undefined}
+        sub={
+          camp
+            ? 'Cada día del campamento se arma acá, con los mismos momentos que un sábado. Pasás de un día a otro con las flechas y volvés al campamento cuando quieras: lo que no guardaste se guarda solo.'
+            : 'La grilla de la reunión: qué se hace, a qué hora, quién lo lleva. Podés usar fichas de la unidad o momentos sueltos (formación, juego, merienda).'
+        }
         actions={
           <>
             {saved ? (
@@ -418,7 +453,29 @@ export function MeetingPage() {
         ) : null}
       </div>
 
-      {q.data?.camps?.length ? (
+      {camp ? (
+        <div className="camp-bar mb no-print" id="camp-bar">
+          <Button variant="secondary" size="sm" loading={busy} onClick={() => void leave(() => navigate(backToCamp))}>
+            <ArrowLeft /> Volver al campamento
+          </Button>
+          <div className="camp-bar-day">
+            <strong>{camp.name}</strong>
+            <span className="muted">
+              {campDay >= 0 ? `Día ${campDay + 1} de ${campDays.length} · ` : ''}
+              {longDay(date)}
+            </span>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <Button variant="ghost" size="sm" disabled={campDay <= 0} onClick={() => void leave(() => setDate(campDays[campDay - 1]))} aria-label="Día anterior">
+              <ChevronLeft /> <span className="camp-bar-txt">Anterior</span>
+            </Button>
+            <Button variant="ghost" size="sm" disabled={campDay < 0 || campDay >= campDays.length - 1} onClick={() => void leave(() => setDate(campDays[campDay + 1]))} aria-label="Día siguiente">
+              <span className="camp-bar-txt">Siguiente</span> <ChevronRight />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {q.data?.camps && q.data.camps.length > 1 ? (
         <div className="alert alert-info mb no-print">
           Este día es parte de{' '}
           {q.data.camps.map((c, i) => (

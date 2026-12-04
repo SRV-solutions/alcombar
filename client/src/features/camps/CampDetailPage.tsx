@@ -40,8 +40,14 @@ export function CampDetailPage() {
   const navigate = useNavigate();
   const toast = useToast();
   // ?tab=legajo abre directo el legajo (se usa al volver de firmar una autorización)
-  const [search] = useSearchParams();
-  const [tab, setTab] = useState<Tab>((search.get('tab') as Tab) || 'datos');
+  const [search, setSearch] = useSearchParams();
+  const tab = (search.get('tab') as Tab) || 'datos';
+  const setTab = (t: Tab) => {
+    const n = new URLSearchParams(search);
+    if (t === 'datos') n.delete('tab');
+    else n.set('tab', t);
+    setSearch(n, { replace: true });
+  };
   const [editing, setEditing] = useState(false);
   const [cloning, setCloning] = useState(false);
   const { unitsWith } = useAuth();

@@ -93,7 +93,7 @@ export function CampProgramTab({ c }: { c: CampDetail }) {
                       )}
                       {day?.notes ? <p className="muted camp-day-notes">{day.notes}</p> : null}
                       {canEdit ? (
-                        <Link className="btn btn-ghost btn-sm no-print" to={`/programa/sabado?unitId=${unit.id}&date=${date}`}>
+                        <Link className="btn btn-ghost btn-sm no-print" to={`/programa/sabado?unitId=${unit.id}&date=${date}&campamento=${c.id}`}>
                           {day ? <Pencil /> : <CalendarPlus />} {day ? 'Editar este día' : 'Armar el cronograma'}
                         </Link>
                       ) : null}

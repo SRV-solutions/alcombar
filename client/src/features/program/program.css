@@ -111,3 +111,14 @@
   .ms-icons { grid-area: icons; }
   .meeting-item.open .meeting-row { padding: 12px 6px; }
 }
+
+/* Cronograma de un día de campamento: volver y pasar de día sin salir del editor */
+.camp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--primary-soft); position: sticky; top: 64px; z-index: 5; }
+.camp-bar-day { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.camp-bar-day strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .camp-bar { top: 58px; }
+  .camp-bar-day { order: -1; flex-basis: 100%; }
+  .camp-bar-txt { display: none; }
+  .camp-bar { gap: 6px 10px; }
+}
