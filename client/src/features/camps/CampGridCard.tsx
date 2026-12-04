@@ -6,6 +6,7 @@ import { useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Button, Card, Checkbox, Field, Input, Modal } from '../../components/ui';
 import { useModelDay } from './ModelDay';
+import { ColorDot } from '../../components/MomentColors';
 import type { CampDetail, CampGrid } from './types';
 
 interface Item {
@@ -13,6 +14,7 @@ interface Item {
   time: string;
   title: string;
   durationMin: string;
+  color: string | null;
 }
 interface Day {
   date: string;
@@ -51,7 +53,7 @@ function fromGrid(c: CampDetail): Day[] {
       serviceText: g?.serviceText ?? '',
       theme: g?.theme ?? '',
       notes: g?.notes ?? '',
-      items: (g?.items ?? []).map((i) => ({ key: ++seq, time: i.time, title: i.title, durationMin: i.durationMin?.toString() ?? '' })),
+      items: (g?.items ?? []).map((i) => ({ key: ++seq, time: i.time, title: i.title, durationMin: i.durationMin?.toString() ?? '', color: i.color ?? null })),
     };
   });
 }
@@ -99,7 +101,7 @@ export function CampGridCard({ c, refetch }: { c: CampDetail; refetch: () => unk
         const base = o.overwrite && !only ? [] : d.items;
         const fresh = pick.filter((m) => !base.some((b) => b.time === m.time && b.title.trim().toLowerCase() === m.title.trim().toLowerCase()));
         added += fresh.length;
-        return { ...d, items: [...base, ...fresh.map((m) => ({ key: ++seq, time: m.time, title: m.title, durationMin: m.durationMin?.toString() ?? '' }))].sort(byTime) };
+        return { ...d, items: [...base, ...fresh.map((m) => ({ key: ++seq, time: m.time, title: m.title, durationMin: m.durationMin?.toString() ?? '', color: m.color ?? null }))].sort(byTime) };
     });
     setDays(next);
     setDirty(true);
@@ -114,7 +116,7 @@ export function CampGridCard({ c, refetch }: { c: CampDetail; refetch: () => unk
         serviceText: d.serviceText,
         theme: d.theme,
         notes: d.notes,
-        items: d.items.filter((i) => i.time || i.title.trim()).map((i) => ({ time: i.time, title: i.title, durationMin: i.durationMin })),
+        items: d.items.filter((i) => i.time || i.title.trim()).map((i) => ({ time: i.time, title: i.title, durationMin: i.durationMin, color: i.color })),
       })),
     };
     const check = campGridSchema.safeParse(payload);
@@ -236,6 +238,7 @@ export function CampGridCard({ c, refetch }: { c: CampDetail; refetch: () => unk
                             />
                             <Input value={i.title} placeholder="Diana, Almuerzo, Celebración…" maxLength={120} aria-label="Momento" onChange={(e) => changeItem(d.date, i.key, { title: e.target.value })} />
                             <Input type="number" min="0" max="600" value={i.durationMin} placeholder="min" aria-label="Minutos" onChange={(e) => changeItem(d.date, i.key, { durationMin: e.target.value })} />
+                            <ColorDot value={i.color} onChange={(k) => changeItem(d.date, i.key, { color: k })} label={`Color de ${i.title || 'este momento'}`} />
                             <Button variant="ghost" size="sm" aria-label={`Quitar ${i.title}`} onClick={() => change(d.date, { items: d.items.filter((x) => x.key !== i.key) })}>
                               <Trash2 />
                             </Button>
@@ -243,7 +246,7 @@ export function CampGridCard({ c, refetch }: { c: CampDetail; refetch: () => unk
                         ))}
                       </div>
                       <div className="row">
-                        <Button variant="secondary" size="sm" onClick={() => change(d.date, { items: [...d.items, { key: ++seq, time: '', title: '', durationMin: '' }] })}>
+                        <Button variant="secondary" size="sm" onClick={() => change(d.date, { items: [...d.items, { key: ++seq, time: '', title: '', durationMin: '', color: null }] })}>
                           <Plus /> Agregar momento
                         </Button>
                         <Button variant="ghost" size="sm" disabled={!model.data} onClick={() => applyModel(d.date, { startTime: '', endTime: '', overwrite: false })}>

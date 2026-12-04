@@ -271,7 +271,7 @@ export function SheetFormPage() {
         await qc.invalidateQueries({ queryKey: ['program-sheets'] });
         // Se creó desde un momento del programa del sábado: vuelve ahí y queda vinculada a ese momento
         if (params.get('volver') === 'sabado' && params.get('date')) {
-          navigate(`/programa/sabado${qs({ unitId: v.unitId, date: params.get('date')!, vincular: created.id, fila: params.get('fila') ?? '' })}`, { replace: true });
+          navigate(`/programa/sabado${qs({ unitId: v.unitId, date: params.get('date')!, vincular: created.id, fila: params.get('fila') ?? '', campamento: params.get('campamento') ?? '' })}`, { replace: true });
           return;
         }
         navigate(`/programa/fichas/${created.id}`);

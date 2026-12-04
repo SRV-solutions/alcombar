@@ -474,6 +474,26 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'cronograma-grilla',
+    title: 'Cronograma del campamento en grilla (como la planilla)',
+    description:
+      'En un campamento, pestaña Programa → «Grilla»: un día al lado del otro y las horas hacia abajo; cada momento ocupa lo que dura. Tocá un momento para cambiar la ficha REME, el responsable, los materiales, el día o el color; tocá un lugar vacío para agregar uno a esa hora. Con «Lista» volvés a la vista de antes.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['grilla', 'cronograma', 'planilla', 'columnas', 'día al lado del otro', 'horarios', 'modificar momento', 'ficha reme'],
+    show: can('camps', 'view'),
+  },
+  {
+    id: 'colores-momentos',
+    title: 'Colores de los momentos',
+    description:
+      'Cada momento del cronograma (de un sábado o de un campamento) puede tener un color de la paleta, como en la planilla. Al pintar uno en el campamento se pueden pintar igual todos los que se llaman igual («Duchas», «Gran juego»). Las comidas, el izado y el arrío toman el color del día modelo, que define Jefatura.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['color', 'colores', 'pintar', 'paleta', 'resaltar'],
+    show: (c) => c.can('camps', 'view') || c.can('activities', 'view'),
+  },
+  {
     id: 'dia-modelo',
     title: 'Día modelo de los campamentos',
     description:
@@ -732,10 +752,10 @@ export const HELP_INDEX: HelpEntry[] = [
     id: 'sabados',
     title: 'Sábados y servicio',
     description:
-      'Calendario → Sábados y servicio: qué rama está de servicio cada sábado y qué pasa ese día (Consejo, feriado, campamento). Si tu unidad no puede, "Cambiar día" y les llega un aviso a los adultos de las unidades que se mueven.',
+      'Calendario → Sábados y servicio: qué rama está de servicio cada sábado y qué pasa ese día (Consejo, feriado, campamento). «Por mes» lo muestra como matriz (una fila por mes, una columna por sábado); tocá un sábado para verlo o, si sos de Jefatura, cambiarlo y ponerle un color. Si tu unidad no puede, "Cambiar día" y les llega un aviso a los adultos de las unidades que se mueven.',
     path: '/calendario/sabados',
     section: 'Grupo',
-    keywords: ['sábado', 'sábados', 'servicio', 'rama de servicio', 'cambiar día', 'limpieza', 'merienda'],
+    keywords: ['sábado', 'sábados', 'servicio', 'rama de servicio', 'cambiar día', 'limpieza', 'merienda', 'calendario anual', 'matriz', 'por mes', 'color'],
     show: can('calendar', 'view'),
   },
   {

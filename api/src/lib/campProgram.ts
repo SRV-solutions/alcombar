@@ -63,6 +63,7 @@ export async function campProgram(auth: PermissionSubject | undefined, camp: Cam
         durationMin: i.durationMin,
         notes: i.notes,
         materials: i.materials ?? null,
+        color: i.color ?? null,
         responsible: i.responsible ?? null,
         responsibleText: i.responsibleText ?? null,
         sheet: i.sheet ? { id: i.sheet.id, code: i.sheet.code, name: i.sheet.name, status: i.sheet.status } : null,
@@ -132,7 +133,7 @@ export interface GridDayOut {
   /** Cómo se lee el servicio: el texto escrito o los nombres de las unidades. */
   serviceLabel: string;
   theme: string | null;
-  items: { time: string; title: string; durationMin: number | null }[];
+  items: { time: string; title: string; durationMin: number | null; color?: string | null }[];
   notes: string | null;
 }
 const byTime = <T extends { time: string }>(x: T, y: T) => campDayMinute(x.time) - campDayMinute(y.time);

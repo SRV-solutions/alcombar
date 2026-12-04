@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarPlus, Download, FileText, Pencil, Users } from 'lucide-react';
+import { CalendarPlus, Download, FileText, LayoutGrid, List, Pencil, Users } from 'lucide-react';
 import { campDayMinute, sameMoment } from '@shared';
 import { adultName } from '../../lib/queries';
 import { Badge, Card, Empty, UnitBadge } from '../../components/ui';
 import { minutes, SheetStatusBadge } from '../program/common';
 import { CampGridCard } from './CampGridCard';
+import { CampSchedule } from './CampSchedule';
+import { momentStyle } from '../../components/MomentColors';
 import type { CampDetail, CampProgramItem, GridDay } from './types';
 
 /** Fechas ISO entre dos días, inclusive. */
@@ -24,9 +27,10 @@ const longDate = (iso: string) => {
 };
 
 function Item({ i, canView }: { i: CampProgramItem; canView: boolean }) {
+  const color = momentStyle(i.color);
   const meta = [i.responsible ? `A cargo: ${adultName(i.responsible)}` : i.responsibleText ? `A cargo: ${i.responsibleText}` : null, i.durationMin ? minutes(i.durationMin) : null, i.notes, i.materials ? `Materiales: ${i.materials}` : null].filter(Boolean);
   return (
-    <li className="camp-item">
+    <li className={`camp-item${color ? ' mc colored' : ''}`} style={color}>
       <span className="time">{i.time ?? ''}</span>
       <div className="what">
         {i.sheet ? (
@@ -48,7 +52,7 @@ function Item({ i, canView }: { i: CampProgramItem; canView: boolean }) {
 /** Un momento de la grilla común del Grupo: fijo, para todos. */
 function GridItem({ i }: { i: GridDay['items'][number] }) {
   return (
-    <li className="camp-item grid">
+    <li className={`camp-item grid${i.color ? ' mc colored' : ''}`} style={momentStyle(i.color)}>
       <span className="time">{i.time}</span>
       <div className="what">
         <span className="title">{i.title}</span> <span className="grid-tag">Todos</span>
@@ -57,6 +61,25 @@ function GridItem({ i }: { i: GridDay['items'][number] }) {
   );
 }
 const minuteOf = (t: string | null) => (t ? campDayMinute(t) : 9999);
+
+/** Cómo se ve el cronograma: en grilla (un día al lado del otro) o en lista. Se recuerda en este dispositivo. */
+const VIEW_KEY = 'alconbar.cronograma.vista';
+function useScheduleView() {
+  const [view, setView] = useState<'grilla' | 'lista'>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(VIEW_KEY) : null;
+    if (saved === 'grilla' || saved === 'lista') return saved;
+    return typeof window !== 'undefined' && window.innerWidth < 700 ? 'lista' : 'grilla';
+  });
+  const change = (v: 'grilla' | 'lista') => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* sin almacenamiento: queda para esta vez */
+    }
+  };
+  return [view, change] as const;
+}
 
 /**
  * Programa y cronograma del campamento. Cada día es el programa del día de la unidad (el mismo de "Programa del
@@ -70,6 +93,7 @@ export function CampProgramTab({ c, refetch }: { c: CampDetail; refetch: () => u
   const canViewUnit = (id: string | null) => !!id && !!p.units.find((u) => u.unit.id === id)?.canView;
   const isGroupCamp = !c.ownerUnitId;
   const gridOf = (date: string) => p.grid.days.find((g) => g.date === date) ?? null;
+  const [view, setView] = useScheduleView();
 
   return (
     <div className="stack">
@@ -93,8 +117,22 @@ export function CampProgramTab({ c, refetch }: { c: CampDetail; refetch: () => u
         </div>
       ) : null}
 
-      <Card title="Cronograma">
-        {!units.length && !p.grid.days.length ? (
+      <Card
+        title="Cronograma"
+        actions={
+          <div className="view-toggle no-print" role="group" aria-label="Cómo ver el cronograma">
+            <button type="button" className={view === 'grilla' ? 'on' : ''} aria-pressed={view === 'grilla'} onClick={() => setView('grilla')} id="btn-view-grid">
+              <LayoutGrid /> Grilla
+            </button>
+            <button type="button" className={view === 'lista' ? 'on' : ''} aria-pressed={view === 'lista'} onClick={() => setView('lista')} id="btn-view-list">
+              <List /> Lista
+            </button>
+          </div>
+        }
+      >
+        {view === 'grilla' && (units.length || isGroupCamp) ? (
+          <CampSchedule c={c} refetch={refetch} />
+        ) : !units.length && !p.grid.days.length ? (
           <Empty>
             {isGroupCamp
               ? 'Cuando cada unidad arme su campamento dentro de este (en «Datos»), su cronograma aparece acá.'

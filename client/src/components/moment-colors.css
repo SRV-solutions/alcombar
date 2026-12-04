@@ -1,0 +1,82 @@
+/* Paleta de colores del cronograma y del calendario (como la de la planilla). `mc` pinta con --mc-fill / --mc-strong. */
+.mc.mc {
+  background: var(--mc-fill, var(--surface));
+  border-color: var(--mc-strong, var(--border-strong));
+  color: #222;
+}
+:root[data-theme='dark'] .mc.mc {
+  background: color-mix(in srgb, var(--mc-strong, var(--border-strong)) 32%, var(--surface));
+  color: var(--text);
+}
+
+.mc-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mc-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--mc-strong, var(--border-strong));
+  background: var(--mc-fill, var(--surface));
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  color: #222;
+}
+.mc-swatch svg {
+  width: 15px;
+  height: 15px;
+}
+.mc-swatch.none {
+  color: var(--muted);
+}
+.mc-swatch.on {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
+}
+.mc-swatch:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.mc-dot-wrap {
+  position: relative;
+  display: inline-block;
+}
+.mc-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--mc-strong, var(--border-strong));
+  background: var(--mc-fill, var(--surface));
+  cursor: pointer;
+  padding: 0;
+  vertical-align: middle;
+}
+.mc-dot.empty {
+  background: repeating-linear-gradient(135deg, var(--surface) 0 4px, var(--border-soft) 4px 6px);
+}
+.mc-dot:disabled {
+  cursor: default;
+}
+.mc-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 222px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+/* Selector de vista (Grilla / Lista, Por mes / Lista) */
+.view-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
+.view-toggle button { border: 0; background: var(--surface); color: var(--text); padding: 5px 10px; font-size: 0.82rem; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.view-toggle button + button { border-left: 1px solid var(--border); }
+.view-toggle button svg { width: 15px; height: 15px; }
+.view-toggle button.on { background: var(--primary); color: var(--on-primary); }

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { optDate, optStr, optUuid, reqDate, reqStr } from './schemas';
 import { MIN_SIGNATURE_POINTS, signaturePoints, signatureSchema } from './authorizations';
+import { foldMomentTitle, optMomentColor } from './colors';
 
 // ---------------- Catálogos ----------------
 export const ACCOUNT_TYPES = ['efectivo', 'banco', 'billetera'] as const;
@@ -458,6 +459,8 @@ export const campModelItemSchema = z.object({
   firstDay: z.boolean().default(true),
   /** El último día (el de la vuelta) va solo si está marcado. */
   lastDay: z.boolean().default(true),
+  /** Color con que se pinta en el cronograma. */
+  color: optMomentColor,
 });
 export const campModelDaySchema = z.object({ items: z.array(campModelItemSchema).max(30) });
 export type CampModelItem = z.output<typeof campModelItemSchema>;
@@ -465,16 +468,16 @@ export type CampModelDayInput = z.input<typeof campModelDaySchema>;
 
 /** El día modelo de fábrica: el de los campamentos anuales de Tandil 2025 y Villa General Belgrano 2026. */
 export const DEFAULT_CAMP_MODEL_DAY: CampModelItem[] = [
-  { time: '08:00', title: 'Diana', durationMin: 15, firstDay: false, lastDay: true },
-  { time: '08:15', title: 'Higienización', durationMin: 15, firstDay: false, lastDay: true },
-  { time: '08:30', title: 'Izado', durationMin: 30, firstDay: false, lastDay: false },
-  { time: '09:00', title: 'Desayuno', durationMin: 30, firstDay: false, lastDay: true },
-  { time: '13:00', title: 'Almuerzo', durationMin: 60, firstDay: true, lastDay: true },
-  { time: '17:00', title: 'Merienda', durationMin: 30, firstDay: true, lastDay: false },
-  { time: '19:00', title: 'Celebración', durationMin: 30, firstDay: true, lastDay: false },
-  { time: '19:30', title: 'Arrío', durationMin: 30, firstDay: true, lastDay: false },
-  { time: '21:00', title: 'Cena', durationMin: 60, firstDay: true, lastDay: false },
-  { time: '00:00', title: 'Silencio', durationMin: null, firstDay: true, lastDay: false },
+  { time: '08:00', title: 'Diana', durationMin: 15, firstDay: false, lastDay: true, color: 'gris' },
+  { time: '08:15', title: 'Higienización', durationMin: 15, firstDay: false, lastDay: true, color: 'gris' },
+  { time: '08:30', title: 'Izado', durationMin: 30, firstDay: false, lastDay: false, color: 'celeste' },
+  { time: '09:00', title: 'Desayuno', durationMin: 30, firstDay: false, lastDay: true, color: 'amarillo' },
+  { time: '13:00', title: 'Almuerzo', durationMin: 60, firstDay: true, lastDay: true, color: 'amarillo' },
+  { time: '17:00', title: 'Merienda', durationMin: 30, firstDay: true, lastDay: false, color: 'amarillo' },
+  { time: '19:00', title: 'Celebración', durationMin: 30, firstDay: true, lastDay: false, color: 'celeste' },
+  { time: '19:30', title: 'Arrío', durationMin: 30, firstDay: true, lastDay: false, color: 'celeste' },
+  { time: '21:00', title: 'Cena', durationMin: 60, firstDay: true, lastDay: false, color: 'amarillo' },
+  { time: '00:00', title: 'Silencio', durationMin: null, firstDay: true, lastDay: false, color: 'gris' },
 ];
 
 /** Minuto del día para ordenar en un campamento: la madrugada (antes de las 05:00) es el final del día. */
@@ -483,14 +486,17 @@ export function campDayMinute(time: string): number {
   return (h < 5 ? h + 24 : h) * 60 + m;
 }
 /** Mismo momento (para no repetir lo que la unidad ya tiene cargado): misma hora y mismo nombre, sin acentos ni mayúsculas. */
-const foldTitle = (s: string | null) =>
-  (s ?? '')
-    .normalize('NFD')
-    .replace(/\p{Mn}/gu, '')
-    .trim()
-    .toLowerCase();
-export const sameMoment = (a: { time: string | null; title: string | null }, b: { time: string | null; title: string | null }) =>
-  !!a.time && a.time.slice(0, 5) === (b.time ?? '').slice(0, 5) && foldTitle(a.title) === foldTitle(b.title);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, (c) => `\\${c}`);
+/** «big» tiene a «small» como palabras enteras: «almuerzo + presentacion» tiene a «almuerzo». */
+const hasWords = (big: string, small: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(small)}($|[^\\p{L}\\p{N}])`, 'u').test(big);
+export const sameMoment = (a: { time: string | null; title: string | null }, b: { time: string | null; title: string | null }) => {
+  if (!a.time || a.time.slice(0, 5) !== (b.time ?? '').slice(0, 5)) return false;
+  const x = foldMomentTitle(a.title);
+  const y = foldMomentTitle(b.title);
+  if (x === y) return true;
+  // A la misma hora, un momento que ya incluye al otro lo cubre («DESAYUNO + testimonio» y «Desayuno»)
+  return !!x && !!y && (hasWords(x, y) || hasWords(y, x));
+};
 
 /**
  * Los momentos del día modelo que van en un día del campamento. El primer día van solo los marcados para el primer
@@ -510,7 +516,7 @@ export function modelDayFor(items: CampModelItem[], o: { first: boolean; last: b
 }
 
 /** Un momento de la grilla común del Grupo. */
-export const campGridItemSchema = z.object({ time: hhmm, title: reqStr(120), durationMin: optMinutes });
+export const campGridItemSchema = z.object({ time: hhmm, title: reqStr(120), durationMin: optMinutes, color: optMomentColor });
 export const campGridDaySchema = z.object({
   date: reqDate,
   serviceUnitIds: z.array(z.string().uuid()).max(20).default([]),

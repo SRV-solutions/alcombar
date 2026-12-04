@@ -9,6 +9,8 @@ import {
   formatDate,
   competencySchema,
   cycleSchema,
+  foldMomentTitle,
+  meetingPaintSchema,
   meetingSchema,
   parseCompetencyLines,
   sheetActionSchema,
@@ -730,6 +732,7 @@ programRouter.put(
             durationMin: it.durationMin,
             notes: it.notes,
             materials: it.materials,
+            color: it.color,
           },
           { transaction },
         );
@@ -738,6 +741,31 @@ programRouter.put(
       return p;
     });
     res.json({ ok: true, id: program.id });
+  }),
+);
+
+/**
+ * Pinta del mismo color todos los momentos que se llaman igual (por su título o por el nombre de su ficha) en los
+ * programas de una unidad entre dos fechas: todas las «Duchas» del campamento, por ejemplo.
+ */
+programRouter.post(
+  '/meetings/paint',
+  ah(async (req, res) => {
+    const d = parse(meetingPaintSchema, req.body);
+    assertCan(req, 'activities', 'edit', d.unitId);
+    if (d.to < d.from) throw badRequest('Revisá las fechas');
+    const want = foldMomentTitle(d.title);
+    const programs = await MeetingProgram.findAll({
+      where: { unitId: d.unitId, date: { [Op.between]: [d.from, d.to] } },
+      include: [{ model: MeetingItem, as: 'items', include: [{ model: ActivitySheet, as: 'sheet', attributes: ['id', 'name'] }] }],
+    });
+    const hits = programs.flatMap((p) => (p.items ?? []).filter((i) => foldMomentTitle(i.title || i.sheet?.name) === want));
+    const ids = hits.filter((i) => (i.color ?? null) !== d.color).map((i) => i.id);
+    if (ids.length) {
+      await MeetingItem.update({ color: d.color }, { where: { id: ids } });
+      await writeAudit({ action: 'update', entity: 'MeetingProgram', entityId: null, summary: `Color de «${d.title}» del ${d.from} al ${d.to}: ${ids.length} momentos` });
+    }
+    res.json({ ok: true, painted: ids.length, found: hits.length });
   }),
 );
 

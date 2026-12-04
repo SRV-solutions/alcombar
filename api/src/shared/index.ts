@@ -6,6 +6,7 @@ export * from './catalogs';
 export * from './text';
 export * from './documents';
 export * from './authorizations';
+export * from './colors';
 export * from './program';
 export * from './treasury';
 export * from './rovers';

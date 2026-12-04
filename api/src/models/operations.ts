@@ -266,6 +266,8 @@ export class Saturday extends Model<InferAttributes<Saturday>, InferCreationAttr
   declare meetings: string | null;
   declare activities: string | null;
   declare others: string | null;
+  /** Color del sábado en el calendario anual (clave de la paleta). */
+  declare color: CreationOptional<string | null>;
   declare updatedByUserId: string | null;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
@@ -281,6 +283,7 @@ Saturday.init(
     meetings: TEXT,
     activities: TEXT,
     others: TEXT,
+    color: STRING(16),
     updatedByUserId: UUID,
     createdAt: DATE,
     updatedAt: DATE,

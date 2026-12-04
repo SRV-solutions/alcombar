@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Button, ErrorBox, Input, Loading, Modal } from '../../components/ui';
 import type { ModelDay } from './types';
+import { ColorDot, momentStyle } from '../../components/MomentColors';
 
 export const useModelDay = (enabled = true) => useQuery({ queryKey: ['camp-model-day'], queryFn: () => api.get<ModelDay>('/camps/model-day'), staleTime: 60_000, enabled });
 
@@ -16,9 +17,10 @@ interface Row {
   durationMin: string;
   firstDay: boolean;
   lastDay: boolean;
+  color: string | null;
 }
 let seq = 0;
-const toRow = (i: CampModelItem): Row => ({ key: ++seq, time: i.time, title: i.title, durationMin: i.durationMin?.toString() ?? '', firstDay: i.firstDay, lastDay: i.lastDay });
+const toRow = (i: CampModelItem): Row => ({ key: ++seq, time: i.time, title: i.title, durationMin: i.durationMin?.toString() ?? '', firstDay: i.firstDay, lastDay: i.lastDay, color: i.color ?? null });
 
 /**
  * El día modelo de los campamentos: los momentos que casi siempre están (diana, comidas, izado, arrío, celebración,
@@ -37,7 +39,7 @@ export function ModelDayDialog({ onClose }: { onClose: () => void }) {
   const ro = !q.data?.canEdit;
   const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const save = async () => {
-    const payload = { items: rows.map((r) => ({ time: r.time, title: r.title, durationMin: r.durationMin, firstDay: r.firstDay, lastDay: r.lastDay })) };
+    const payload = { items: rows.map((r) => ({ time: r.time, title: r.title, durationMin: r.durationMin, firstDay: r.firstDay, lastDay: r.lastDay, color: r.color })) };
     const check = campModelDaySchema.safeParse(payload);
     if (!check.success) {
       toast.error(new Error(`Revisá los momentos: ${check.error.issues[0].message}`));
@@ -103,6 +105,7 @@ export function ModelDayDialog({ onClose }: { onClose: () => void }) {
                   <th className="num">Min.</th>
                   <th className="check-cell">1.er día</th>
                   <th className="check-cell">Último día</th>
+                  <th className="check-cell">Color</th>
                   {ro ? null : <th />}
                 </tr>
               </thead>
@@ -120,6 +123,9 @@ export function ModelDayDialog({ onClose }: { onClose: () => void }) {
                     <td className="check-cell">
                       <input type="checkbox" disabled={ro} checked={r.lastDay} onChange={(e) => update(r.key, { lastDay: e.target.checked })} aria-label={`${r.title}: va el último día`} />
                     </td>
+                    <td className="check-cell">
+                      {ro ? <span className={`mc-dot${r.color ? '' : ' empty'}`} style={momentStyle(r.color)} title={r.color ?? 'Sin color'} /> : <ColorDot value={r.color} onChange={(k) => update(r.key, { color: k })} label={`Color de ${r.title || 'este momento'}`} />}
+                    </td>
                     {ro ? null : (
                       <td className="num">
                         <Button variant="ghost" size="sm" aria-label={`Quitar ${r.title}`} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
@@ -134,7 +140,7 @@ export function ModelDayDialog({ onClose }: { onClose: () => void }) {
           </div>
           {ro ? null : (
             <div className="row">
-              <Button variant="secondary" size="sm" onClick={() => setRows((rs) => [...rs, { key: ++seq, time: '', title: '', durationMin: '', firstDay: true, lastDay: true }])}>
+              <Button variant="secondary" size="sm" onClick={() => setRows((rs) => [...rs, { key: ++seq, time: '', title: '', durationMin: '', firstDay: true, lastDay: true, color: null }])}>
                 <Plus /> Agregar momento
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setRows(DEFAULT_CAMP_MODEL_DAY.map(toRow))} title="Vuelve al día modelo de Tandil 2025 y Villa General Belgrano 2026">

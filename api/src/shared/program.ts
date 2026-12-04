@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { BRANCHES, type Branch } from './branches';
 import { optDate, optStr, optUuid, reqDate, reqStr } from './schemas';
+import { optMomentColor } from './colors';
 
 // ---------------- Catálogos ----------------
 export const OPPORTUNITY_TYPES = ['fija', 'variable', 'proyecto', 'descubierta', 'campamento'] as const;
@@ -175,6 +176,7 @@ export const meetingItemSchema = z
     durationMin: optInt(0, 600),
     notes: optStr(500),
     materials: optStr(300),
+    color: optMomentColor,
   })
   .refine((v) => v.activitySheetId || v.title, { message: 'Poné una ficha o un título', path: ['title'] });
 /** Responsables frecuentes de un momento que no son un adulto de la unidad. */
@@ -210,6 +212,15 @@ export const meetingSchema = z.object({
   date: reqDate,
   notes: optStr(2000),
   items: z.array(meetingItemSchema).max(40),
+});
+
+/** Pintar igual todos los momentos con el mismo nombre de una unidad entre dos fechas (un campamento). */
+export const meetingPaintSchema = z.object({
+  unitId: z.string().uuid('Elegí la unidad'),
+  from: reqDate,
+  to: reqDate,
+  title: reqStr(200),
+  color: optMomentColor,
 });
 
 // ---------------- Catálogos de rama ----------------

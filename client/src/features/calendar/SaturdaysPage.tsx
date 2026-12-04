@@ -10,6 +10,8 @@ import {
   Flag,
   GraduationCap,
   Info,
+  LayoutGrid,
+  List,
   Pencil,
   Printer,
   Search,
@@ -23,6 +25,7 @@ import { useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Checkbox, Empty, ErrorBox, Field, Input, Loading, Modal, PageHeader, Select, Textarea } from '../../components/ui';
 import { MONTHS } from './types';
+import { ColorSwatches, momentStyle } from '../../components/MomentColors';
 import './calendar.css';
 import './saturdays.css';
 
@@ -41,6 +44,7 @@ interface SaturdayRow {
   meetings: string | null;
   activities: string | null;
   others: string | null;
+  color: string | null;
   services: { eventId: string; unit: UnitRef }[];
   linked: { title: string; link: string | null; unit: string | null }[];
 }
@@ -111,6 +115,7 @@ interface EditForm {
   ephemeris: string;
   training: string;
   others: string;
+  color: string | null;
 }
 const toForm = (r: SaturdayRow): EditForm => ({
   serviceUnitIds: r.services.map((s) => s.unit.id),
@@ -121,6 +126,7 @@ const toForm = (r: SaturdayRow): EditForm => ({
   ephemeris: r.ephemeris ?? '',
   training: r.training ?? '',
   others: r.others ?? '',
+  color: r.color ?? null,
 });
 
 function EditDialog({ data, date, onClose, onSaved }: { data: SaturdaysData; date: string; onClose: () => void; onSaved: () => Promise<unknown> }) {
@@ -260,6 +266,9 @@ function EditDialog({ data, date, onClose, onSaved }: { data: SaturdaysData; dat
             <Field label="Otros">
               <Textarea rows={2} value={form.others} onChange={(e) => set('others', e.target.value)} placeholder="Ej: Feriado largo, Pases de unidades" />
             </Field>
+            <Field label="Color en el calendario" full hint="Para que se distinga de un vistazo: campamento, receso, evento del Grupo…">
+              <ColorSwatches value={form.color} onChange={(k) => set('color', k)} label="Color del sábado" />
+            </Field>
           </div>
         </section>
       </div>
@@ -385,6 +394,88 @@ function SwapDialog({ data, row, units, onClose, onDone }: { data: SaturdaysData
   );
 }
 
+// ---------------- Vista por mes (matriz) ----------------
+/** Lo que pasa ese sábado, en renglones cortos (para la celda de la matriz y el detalle). */
+function whatLines(s: SaturdayRow) {
+  const out: { icon: ReactNode; label: string; text: string; strong?: boolean; muted?: boolean; link?: string | null }[] = [];
+  if (s.activities) out.push({ icon: <Sparkles />, label: 'Actividades', text: s.activities });
+  if (s.meetings) out.push({ icon: <Users />, label: 'Reuniones', text: s.meetings, strong: true });
+  for (const l of s.linked) out.push({ icon: <Flag />, label: 'En el calendario', text: l.unit ? `${l.title} · ${l.unit}` : l.title, link: l.link });
+  if (s.training) out.push({ icon: <GraduationCap />, label: 'Formación', text: s.training });
+  if (s.others) out.push({ icon: <Info />, label: 'Otros', text: s.others });
+  if (s.ephemeris) out.push({ icon: <BookOpen />, label: 'Efemérides', text: s.ephemeris, muted: true });
+  return out;
+}
+
+function SatCell({ s, units, cls, onOpen }: { s: SaturdayRow; units: UnitRef[]; cls: string; onOpen: () => void }) {
+  const lines = whatLines(s);
+  const groups = serviceGroups(s.services, units);
+  return (
+    <button type="button" id={`m-${s.date}`} className={`sat-cell ${cls}${s.color ? ' mc' : ''}`} style={momentStyle(s.color)} onClick={onOpen} aria-label={`Sábado ${formatDate(s.date)}`}>
+      <span className="sat-cell-top">
+        <span className="sat-cell-day">{Number(s.date.slice(8, 10))}</span>
+        <span className="sat-cell-pills">
+          {groups.map((g) => (
+            <span key={g.key} className="sat-pill" style={{ ['--c' as string]: g.color }} title={g.title}>
+              {g.label}
+            </span>
+          ))}
+          {s.serviceNote ? <span className="sat-pill sat-pill-note" title={s.serviceNote}>{s.serviceNote}</span> : null}
+        </span>
+      </span>
+      {s.noActivity ? <span className="sat-cell-off">Sin actividad</span> : null}
+      <span className="sat-cell-lines">
+        {lines.slice(0, 4).map((l, i) => (
+          <span key={i} className={`sat-cell-line${l.strong ? ' strong' : ''}${l.muted ? ' muted' : ''}`} title={`${l.label}: ${l.text}`}>
+            {l.icon}
+            <span>{l.text}</span>
+          </span>
+        ))}
+        {lines.length > 4 ? <span className="sat-cell-more">y {lines.length - 4} más</span> : null}
+      </span>
+      {lines.length || s.noActivity ? <span className="sat-cell-dot" aria-hidden /> : null}
+    </button>
+  );
+}
+
+/** El detalle de un sábado para quien no edita el calendario (y el cambio de día, si le toca a su unidad). */
+function SatDetail({ s, units, canSwap, onSwap, onClose }: { s: SaturdayRow; units: UnitRef[]; canSwap: boolean; onSwap: () => void; onClose: () => void }) {
+  const lines = whatLines(s);
+  return (
+    <Modal
+      title={`Sábado ${formatDate(s.date)}`}
+      onClose={onClose}
+      footer={
+        <>
+          {canSwap ? (
+            <Button variant="secondary" onClick={onSwap}>
+              <ArrowLeftRight /> Cambiar día
+            </Button>
+          ) : null}
+          <Button onClick={onClose}>Cerrar</Button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div>
+          <span className="sat-label">Servicio y Misa</span>
+          <ServicePills row={s} units={units} />
+        </div>
+        {s.noActivity ? <Badge tone="neutral">Sin actividad</Badge> : null}
+        {lines.map((l, i) => (
+          <Line key={i} icon={l.icon} label={l.label}>
+            {l.link ? <Link to={l.link}>{l.text}</Link> : l.strong ? <strong>{l.text}</strong> : l.muted ? <span className="muted">{l.text}</span> : l.text}
+          </Line>
+        ))}
+        {!lines.length && !s.noActivity ? <span className="sat-empty">Actividad de cada unidad</span> : null}
+      </div>
+    </Modal>
+  );
+}
+
+const momentStyleColor = (key: string) => (momentStyle(key) as Record<string, string> | undefined)?.['--mc-strong'] ?? 'transparent';
+const SAT_VIEW_KEY = 'alconbar.sabados.vista';
+
 // ---------------- Página ----------------
 /** Calendario anual de sábados del Grupo: servicio y misa, actividades, reuniones, formación, efemérides y otros. */
 export function SaturdaysPage() {
@@ -400,6 +491,20 @@ export function SaturdaysPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [swapping, setSwapping] = useState<SaturdayRow | null>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [detail, setDetail] = useState<SaturdayRow | null>(null);
+  const [view, setViewState] = useState<'mes' | 'lista'>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(SAT_VIEW_KEY) : null;
+    if (saved === 'mes' || saved === 'lista') return saved;
+    return typeof window !== 'undefined' && window.innerWidth < 700 ? 'lista' : 'mes';
+  });
+  const setView = (v: 'mes' | 'lista') => {
+    setViewState(v);
+    try {
+      localStorage.setItem(SAT_VIEW_KEY, v);
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
   const q = useQuery({ queryKey: ['saturdays', year], queryFn: () => api.get<SaturdaysData>(`/calendar/saturdays?year=${year}`) });
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['saturdays'] }), qc.invalidateQueries({ queryKey: ['calendar'] })]);
 
@@ -415,15 +520,14 @@ export function SaturdaysPage() {
   }, [hashDate, today]);
   useEffect(() => {
     if (!hashDate || !d) return;
-    const el = document.getElementById(`s-${hashDate}`);
+    const el = document.getElementById(`s-${hashDate}`) ?? document.getElementById(`m-${hashDate}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [hashDate, d, showPast]);
+  }, [hashDate, d, showPast, view]);
 
-  const rows = useMemo(() => {
-    if (!d) return [];
+  const matching = useMemo(() => {
+    if (!d) return new Set<string>();
     const t = normalize(text);
-    return d.saturdays.filter((s) => {
-      if (isCurrentYear && !showPast && s.date < today) return false;
+    const list = d.saturdays.filter((s) => {
       if (filter === 'mine' && !s.services.some((x) => d.myUnitIds.includes(x.unit.id))) return false;
       if (filter === 'familia' && !normalize(s.serviceNote ?? '').includes('familia')) return false;
       if (filter && filter !== 'mine' && filter !== 'familia' && !s.services.some((x) => x.unit.branch === filter)) return false;
@@ -437,7 +541,14 @@ export function SaturdaysPage() {
       }
       return true;
     });
-  }, [d, filter, text, showPast, today, isCurrentYear]);
+    return new Set(list.map((s) => s.date));
+  }, [d, filter, text]);
+  const rows = useMemo(() => (d ? d.saturdays.filter((s) => matching.has(s.date) && !(isCurrentYear && !showPast && s.date < today)) : []), [d, matching, isCurrentYear, showPast, today]);
+  const byMonth = useMemo(() => {
+    const out: SaturdayRow[][] = Array.from({ length: 12 }, () => []);
+    for (const s of d?.saturdays ?? []) out[Number(s.date.slice(5, 7)) - 1].push(s);
+    return out;
+  }, [d]);
 
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
@@ -516,10 +627,51 @@ export function SaturdaysPage() {
           ))}
           <option value="familia">Servicio de Familia Scout</option>
         </select>
-        {isCurrentYear && past ? <Checkbox checked={showPast} onChange={(e) => setShowPast(e.target.checked)} label={`Mostrar los que ya pasaron (${past})`} /> : null}
+        {view === 'lista' && isCurrentYear && past ? <Checkbox checked={showPast} onChange={(e) => setShowPast(e.target.checked)} label={`Mostrar los que ya pasaron (${past})`} /> : null}
+        <div className="view-toggle sat-view" role="group" aria-label="Cómo ver el calendario">
+          <button type="button" className={view === 'mes' ? 'on' : ''} aria-pressed={view === 'mes'} onClick={() => setView('mes')} id="btn-sat-matrix">
+            <LayoutGrid /> Por mes
+          </button>
+          <button type="button" className={view === 'lista' ? 'on' : ''} aria-pressed={view === 'lista'} onClick={() => setView('lista')} id="btn-sat-list">
+            <List /> Lista
+          </button>
+        </div>
       </div>
 
-      {!rows.length ? (
+      {view === 'mes' ? (
+        <div className="sat-matrix" id="sat-matrix">
+          <div className="sat-mx-row sat-mx-head" aria-hidden>
+            <span />
+            {['1.º', '2.º', '3.º', '4.º', '5.º'].map((n) => (
+              <span key={n}>{n} sábado</span>
+            ))}
+          </div>
+          {byMonth.map((sats, m) => (
+            <div key={m} className="sat-mx-row">
+              <div className="sat-mx-month">
+                <span className="long">{MONTHS[m]}</span>
+                <span className="short">{MONTHS[m].slice(0, 3)}</span>
+              </div>
+              {[0, 1, 2, 3, 4].map((k) => {
+                const s = sats[k];
+                if (!s) return <span key={k} className="sat-cell none" aria-hidden />;
+                const mineToday = s.services.some((x) => data.myUnitIds.includes(x.unit.id)) && !data.canEdit;
+                const cls = [
+                  s.date < today ? 'past' : '',
+                  s.date === nextSaturday ? 'next' : '',
+                  s.noActivity ? 'off' : '',
+                  hashDate === s.date ? 'focus' : '',
+                  mineToday ? 'mine' : '',
+                  (text || filter) && !matching.has(s.date) ? 'dim' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return <SatCell key={s.date} s={s} units={units} cls={cls} onOpen={() => (data.canEdit ? setEditing(s.date) : setDetail(s))} />;
+              })}
+            </div>
+          ))}
+        </div>
+      ) : !rows.length ? (
         <Empty>{text || filter ? 'Ningún sábado coincide con la búsqueda.' : 'No quedan sábados este año.'}</Empty>
       ) : (
         <div className="sat-list">
@@ -535,6 +687,7 @@ export function SaturdaysPage() {
                   className={['sat-row', s.date < today ? 'past' : '', s.date === nextSaturday ? 'next' : '', s.noActivity ? 'off' : '', hashDate === s.date ? 'focus' : '', mineToday ? 'mine' : '']
                     .filter(Boolean)
                     .join(' ')}
+                  style={s.color ? { borderLeft: `6px solid ${momentStyleColor(s.color)}` } : undefined}
                 >
                   <div className="sat-date">
                     <span className="sat-day">{Number(s.date.slice(8, 10))}</span>
@@ -616,6 +769,18 @@ export function SaturdaysPage() {
       ) : null}
 
       {editing ? <EditDialog data={data} date={editing} onClose={() => setEditing(null)} onSaved={refresh} /> : null}
+      {detail ? (
+        <SatDetail
+          s={detail}
+          units={units}
+          canSwap={canSwap(detail)}
+          onSwap={() => {
+            setSwapping(detail);
+            setDetail(null);
+          }}
+          onClose={() => setDetail(null)}
+        />
+      ) : null}
       {swapping ? <SwapDialog data={data} row={swapping} units={units} onClose={() => setSwapping(null)} onDone={() => void refresh()} /> : null}
     </>
   );

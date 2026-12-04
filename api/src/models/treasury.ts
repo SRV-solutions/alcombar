@@ -458,7 +458,7 @@ export class CampDay extends Model {
   /** Valor, testimonio o lema del día. */
   declare theme: string | null;
   /** Momentos de todos: [{ time, title, durationMin }]. */
-  declare items: { time: string; title: string; durationMin: number | null }[];
+  declare items: { time: string; title: string; durationMin: number | null; color?: string | null }[];
   declare notes: string | null;
 }
 CampDay.init(

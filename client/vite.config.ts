@@ -21,7 +21,8 @@ export default defineConfig({
     // En desarrollo, /api va a la API local (igual que Netlify en producción):
     // el navegador ve un solo dominio y las cookies funcionan sin CORS.
     proxy: {
-      '/api': { target: 'http://localhost:3000', changeOrigin: false },
+      // ALCONBAR_API: para apuntar a una API en otro puerto (por ejemplo, una sin mails para probar)
+      '/api': { target: process.env.ALCONBAR_API || 'http://localhost:3000', changeOrigin: false },
     },
   },
 });

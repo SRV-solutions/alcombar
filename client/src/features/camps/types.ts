@@ -165,7 +165,7 @@ export interface GridDay {
   serviceText: string | null;
   serviceLabel: string;
   theme: string | null;
-  items: { time: string; title: string; durationMin: number | null }[];
+  items: { time: string; title: string; durationMin: number | null; color?: string | null }[];
   notes: string | null;
 }
 /** La grilla que rige un campamento: la suya o la del campamento del Grupo del que cuelga. */
@@ -217,6 +217,7 @@ export interface CampProgramItem {
   durationMin: number | null;
   notes: string | null;
   materials: string | null;
+  color: string | null;
   responsible: AdultMini | null;
   responsibleText: string | null;
   sheet: { id: string; code: string; name: string; status: string } | null;

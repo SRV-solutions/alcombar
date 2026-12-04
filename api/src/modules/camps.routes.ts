@@ -1055,6 +1055,7 @@ campsRouter.post(
                 durationMin: i.durationMin,
                 notes: i.notes,
                 materials: i.materials ?? null,
+                color: i.color ?? null,
               },
               { transaction },
             );

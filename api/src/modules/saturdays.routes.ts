@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import { Op } from 'sequelize';
 import { z } from 'zod';
-import { can, formatDate } from '../shared';
+import { can, formatDate, optMomentColor } from '../shared';
 import { sequelize } from '../db';
 import { Unit } from '../models';
 import { CalendarEvent, Saturday } from '../models/operations';
@@ -75,6 +75,7 @@ saturdaysRouter.get(
         meetings: r?.meetings ?? null,
         activities: r?.activities ?? null,
         others: r?.others ?? null,
+        color: r?.color ?? null,
         services: services
           .filter((e) => e.startDate === date && e.unit)
           .map((e) => ({ eventId: e.id, unit: { id: e.unit!.id, name: e.unit!.name, code: e.unit!.code, branch: e.unit!.branch } })),
@@ -119,6 +120,7 @@ const editSchema = z.object({
   meetings: optText(1000),
   activities: optText(1000),
   others: optText(1000),
+  color: optMomentColor,
 });
 
 saturdaysRouter.put(
@@ -168,6 +170,7 @@ saturdaysRouter.put(
         meetings: d.meetings,
         activities: d.activities,
         others: d.others,
+        color: d.color,
         updatedByUserId: req.user!.id,
       };
       const row = await Saturday.findOne({ where: { date }, transaction });

@@ -130,3 +130,9 @@
 .meeting-summary .ms-lock { width: 15px; height: 15px; color: var(--muted); }
 .grid-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 0.92rem; }
 .grid-banner.mine { border-color: var(--accent, var(--primary)); background: color-mix(in srgb, var(--accent, var(--primary)) 14%, transparent); }
+
+/* Momento pintado con un color de la paleta */
+.meeting-item.colored { border-left: 4px solid var(--mc-strong); border-radius: 6px; margin: 2px 0; }
+.meeting-item.colored.open { border-left-color: var(--mc-strong); }
+.meeting-row .mc-swatches { margin-top: 2px; }
+.meeting-item.open.colored.mc { background: var(--surface-2); color: var(--text); }

@@ -9,6 +9,7 @@ import { adultName, useAdults } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Button, Card, ConfirmButton, Empty, ErrorBox, Field, Input, LinkButton, Loading, PageHeader, Select, Textarea } from '../../components/ui';
 import { minutes, UnitSelect, useProgramUnit } from './common';
+import { ColorSwatches, momentStyle } from '../../components/MomentColors';
 import { useModelDay } from '../camps/ModelDay';
 import { ModelAsk } from '../camps/CampGridCard';
 import type { MeetingItemRow, MeetingResponse, SheetSummary } from './types';
@@ -26,6 +27,8 @@ interface Row {
   durationMin: string;
   notes: string;
   materials: string;
+  /** Color en el cronograma (clave de la paleta). */
+  color: string | null;
 }
 
 /** Las fechas de un campamento, de la primera a la última. */
@@ -100,15 +103,16 @@ const toRow = (i: MeetingItemRow): Row => {
   durationMin: i.durationMin?.toString() ?? '',
   notes: old.notes,
   materials: i.materials || old.materials,
+  color: i.color ?? null,
   };
 };
-const emptyRow = (time = ''): Row => ({ key: ++seq, time, activitySheetId: '', title: '', responsibleAdultId: '', responsibleText: '', other: false, durationMin: '', notes: '', materials: '' });
+const emptyRow = (time = ''): Row => ({ key: ++seq, time, activitySheetId: '', title: '', responsibleAdultId: '', responsibleText: '', other: false, durationMin: '', notes: '', materials: '', color: null });
 
-type GridItem = { time: string; title: string; durationMin: number | null };
+type GridItem = { time: string; title: string; durationMin: number | null; color?: string | null };
 /** Un momento de la grilla común del Grupo: fijo (se cambia en el campamento del Grupo). */
 function GridLine({ g }: { g: GridItem }) {
   return (
-    <div className="meeting-item grid-line">
+    <div className={`meeting-item grid-line${g.color ? ' mc colored' : ''}`} style={momentStyle(g.color)}>
       <div className="meeting-summary is-fixed" title="Es de la grilla común del Grupo: se cambia en el campamento del Grupo">
         <span className="ms-time">
           {g.time}
@@ -344,6 +348,7 @@ export function MeetingPage() {
         durationMin: r.durationMin,
         notes: r.notes,
         materials: r.materials,
+        color: r.color,
       })),
     };
     const check = meetingSchema.safeParse(payload);
@@ -410,7 +415,7 @@ export function MeetingPage() {
       toast.ok('Ya estaba todo el día modelo');
       return;
     }
-    setRows(sortByTime([...rows, ...fresh.map((m) => ({ ...emptyRow(m.time), title: m.title, responsibleText: 'Todos', other: true, durationMin: m.durationMin?.toString() ?? '' }))]));
+    setRows(sortByTime([...rows, ...fresh.map((m) => ({ ...emptyRow(m.time), title: m.title, responsibleText: 'Todos', other: true, durationMin: m.durationMin?.toString() ?? '', color: m.color ?? null }))]));
     setOpenKey(null);
     setDirty(true);
     toast.ok(`Se agregaron ${fresh.length} momentos del día modelo: revisalos y guardá`);
@@ -609,7 +614,7 @@ export function MeetingPage() {
                   const sum = summaryOf(r);
                   const warn = overlaps.get(r.key) || rowErrors[r.key];
                   return (
-                    <div key={r.key} className={`meeting-item${open ? ' open' : ''}`}>
+                    <div key={r.key} className={`meeting-item${open ? ' open' : ''}${r.color ? ' mc colored' : ''}`} style={momentStyle(r.color)}>
                       <button type="button" className="meeting-summary" aria-expanded={open} onClick={() => setOpenKey(open ? null : r.key)} title={open ? 'Plegar' : 'Desplegar para editar'}>
                         <span className="ms-time">
                           {r.time || <span className="muted">Sin hora</span>}
@@ -663,6 +668,7 @@ export function MeetingPage() {
                         />
                         <Input placeholder="Notas o comentarios" value={r.notes} onChange={(e) => update(r.key, { notes: e.target.value })} aria-label="Notas" />
                         <Input placeholder="Materiales: carpas, mazas, pelotas…" value={r.materials} maxLength={300} onChange={(e) => update(r.key, { materials: e.target.value })} aria-label="Materiales" />
+                        <ColorSwatches value={r.color} onChange={(k) => update(r.key, { color: k })} label="Color del momento" />
                         <div className="meeting-sheet-line">
                         {sheet ? (
                           <Link to={`/programa/fichas/${sheet.id}`} className="meeting-sheet-link">
