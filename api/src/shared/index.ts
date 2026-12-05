@@ -9,6 +9,7 @@ export * from './authorizations';
 export * from './colors';
 export * from './program';
 export * from './treasury';
+export * from './truck';
 export * from './rovers';
 export * from './totems';
 export * from './operations';

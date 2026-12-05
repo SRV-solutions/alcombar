@@ -19,6 +19,7 @@ import { progressionRouter } from './modules/progression.routes';
 import { accountingRouter } from './modules/accounting.routes';
 import { eventsRouter } from './modules/events.routes';
 import { campsRouter } from './modules/camps.routes';
+import { campTruckRouter } from './modules/campTruck.routes';
 import { inventoryRouter } from './modules/inventory.routes';
 import { calendarRouter } from './modules/calendar.routes';
 import './modules/calendar.sources'; // campamentos, eventos y salidas en el calendario
@@ -60,6 +61,7 @@ export function createApp() {
   api.use('/progression', progressionRouter);
   api.use('/accounting', accountingRouter);
   api.use('/events', eventsRouter);
+  api.use('/camps', campTruckRouter);
   api.use('/camps', campsRouter);
   api.use('/inventory', inventoryRouter);
   api.use('/calendar/saturdays', saturdaysRouter);

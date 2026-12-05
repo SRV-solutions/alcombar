@@ -407,6 +407,8 @@ export class Camp extends Model {
   declare permitSignature: Record<string, unknown> | null;
   /** Lo paga el fondo de programa de la unidad: a los chicos no se les cobra. */
   declare paidByFund: boolean;
+  /** Adultos que Jefatura pone a cargo del camión: pueden armar la lista y hacer los controles. */
+  declare truckAdultIds: string[];
   /** El campamento de una unidad que cuelga del campamento del Grupo (el anual). */
   declare parentCampId: string | null;
   declare parentCamp?: Camp | null;
@@ -441,6 +443,7 @@ Camp.init(
     permit: JSONB,
     permitSignature: JSONB,
     paidByFund: { type: BOOLEAN, allowNull: false, defaultValue: false },
+    truckAdultIds: { type: JSONB, allowNull: false, defaultValue: [] },
     ...soft,
   },
   { sequelize, tableName: 'camps', modelName: 'Camp' },
@@ -473,6 +476,75 @@ CampDay.init(
     ...ts,
   },
   { sequelize, tableName: 'camp_days', modelName: 'CampDay', paranoid: false },
+);
+
+/** Una cosa de la lista del camión (del inventario o escrita a mano) y cuántas van. */
+export class CampTruckLine extends Model {
+  declare id: string;
+  declare campId: string;
+  declare itemId: string | null;
+  declare name: string;
+  declare quantity: number;
+  /** De quién es (null: del Grupo). */
+  declare ownerUnitId: string | null;
+  declare notes: string | null;
+  declare sortOrder: number;
+}
+CampTruckLine.init(
+  {
+    id,
+    itemId: UUID,
+    name: { type: STRING(160), allowNull: false },
+    quantity: { type: INTEGER, allowNull: false, defaultValue: 1 },
+    ownerUnitId: UUID,
+    notes: STRING(300),
+    sortOrder: { type: INTEGER, allowNull: false, defaultValue: 0 },
+    ...ts,
+  },
+  { sequelize, tableName: 'camp_truck_lines', modelName: 'CampTruckLine', paranoid: false },
+);
+
+/** Un control del camión: la carga en el Grupo, la descarga en el campamento, la carga para volver o la descarga al volver. */
+export class CampTruckCheck extends Model {
+  declare id: string;
+  declare campId: string;
+  declare stage: string;
+  declare startedAt: Date | null;
+  declare startedByUserId: string | null;
+  declare closedAt: Date | null;
+  declare closedByUserId: string | null;
+  declare notes: string | null;
+  declare counts?: CampTruckCount[];
+  declare closedBy?: User | null;
+}
+CampTruckCheck.init(
+  { id, stage: { type: STRING(20), allowNull: false }, startedAt: DATE, startedByUserId: UUID, closedAt: DATE, closedByUserId: UUID, notes: TEXT, ...ts },
+  { sequelize, tableName: 'camp_truck_checks', modelName: 'CampTruckCheck', paranoid: false },
+);
+
+/** Lo contado de una cosa en un control: cuántas están (rotas incluidas) y cuántas rotas. */
+export class CampTruckCount extends Model {
+  declare id: string;
+  declare checkId: string;
+  declare lineId: string;
+  declare count: number;
+  declare broken: number;
+  declare notes: string | null;
+  declare checkedByUserId: string | null;
+  declare checkedAt: Date;
+  declare checkedBy?: User | null;
+}
+CampTruckCount.init(
+  {
+    id,
+    count: { type: INTEGER, allowNull: false },
+    broken: { type: INTEGER, allowNull: false, defaultValue: 0 },
+    notes: STRING(300),
+    checkedByUserId: UUID,
+    checkedAt: { type: DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    ...ts,
+  },
+  { sequelize, tableName: 'camp_truck_counts', modelName: 'CampTruckCount', paranoid: false },
 );
 
 /** Ajustes del Grupo (clave → valor), como el día modelo de los campamentos. */
@@ -627,6 +699,12 @@ Camp.hasMany(CampUnit, { as: 'campUnits', foreignKey: 'campId' });
 Camp.belongsTo(Camp, { as: 'parentCamp', foreignKey: 'parentCampId' });
 Camp.hasMany(Camp, { as: 'childCamps', foreignKey: 'parentCampId' });
 Camp.hasMany(CampDay, { as: 'days', foreignKey: 'campId' });
+Camp.hasMany(CampTruckLine, { as: 'truckLines', foreignKey: 'campId' });
+Camp.hasMany(CampTruckCheck, { as: 'truckChecks', foreignKey: 'campId' });
+CampTruckCheck.hasMany(CampTruckCount, { as: 'counts', foreignKey: 'checkId' });
+CampTruckCheck.belongsTo(User, { as: 'closedBy', foreignKey: 'closedByUserId' });
+CampTruckCount.belongsTo(User, { as: 'checkedBy', foreignKey: 'checkedByUserId' });
+CampTruckCount.belongsTo(CampTruckLine, { as: 'line', foreignKey: 'lineId' });
 AppSetting.belongsTo(User, { as: 'updatedBy', foreignKey: 'updatedByUserId' });
 CampUnit.belongsTo(Unit, { as: 'unit', foreignKey: 'unitId' });
 Camp.hasMany(CampEnrollment, { as: 'enrollments', foreignKey: 'campId' });

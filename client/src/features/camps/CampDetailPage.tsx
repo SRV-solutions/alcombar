@@ -27,13 +27,14 @@ import { CAMP_STATUS_TONE, CampDialog, campDates } from './CampsPage';
 import { BudgetRenderTab, LogisticsTab } from './CampTabs';
 import { CampProgramTab } from './CampProgramTab';
 import { CampPermitTab } from './CampPermitTab';
+import { CampTruckPanel } from './CampTruckPanel';
 import { CampCloneDialog } from './CampCloneDialog';
 import { Stars } from './CampSitesPage';
 import type { CampDetail, LegajoRow } from './types';
 import '../accounting/accounting.css';
 import './camps.css';
 
-type Tab = 'datos' | 'programa' | 'legajo' | 'presupuesto' | 'logistica' | 'permiso';
+type Tab = 'datos' | 'programa' | 'legajo' | 'presupuesto' | 'logistica' | 'camion' | 'permiso';
 
 export function CampDetailPage() {
   const { id } = useParams();
@@ -146,6 +147,7 @@ export function CampDetailPage() {
             { key: 'legajo', label: `Inscripción y legajo (${c.legajo.length})` },
             { key: 'presupuesto', label: 'Presupuesto y rendición' },
             { key: 'logistica', label: 'Logística' },
+            { key: 'camion', label: 'Camión' },
             { key: 'permiso', label: 'Permiso de acampe y plan' },
           ]}
           value={tab}
@@ -157,6 +159,7 @@ export function CampDetailPage() {
       {tab === 'legajo' ? <LegajoTab c={c} refetch={q.refetch} /> : null}
       {tab === 'presupuesto' ? <BudgetRenderTab c={c} refetch={q.refetch} /> : null}
       {tab === 'logistica' ? <LogisticsTab c={c} refetch={q.refetch} /> : null}
+      {tab === 'camion' ? <CampTruckPanel campId={c.id} /> : null}
       {tab === 'permiso' ? <CampPermitTab c={c} /> : null}
       {editing ? <CampDialog camp={c} onClose={() => setEditing(false)} onSaved={() => q.refetch()} /> : null}
       {cloning ? <CampCloneDialog camp={c} onClose={() => setCloning(false)} /> : null}

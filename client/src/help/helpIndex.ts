@@ -484,6 +484,16 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'camion-campamento',
+    title: 'El camión del campamento: lista y controles',
+    description:
+      'En un campamento, pestaña «Camión»: la lista de lo que va (mesas, tablones, caballetes…), escrita a mano, del inventario, pegada de una planilla o copiada de otro campamento. Jefatura elige quiénes están a cargo; ellos (y Jefatura, Intendencia y quien arma el campamento) hacen los controles desde el celular: carga en el Grupo, descarga en el campamento (si quieren), carga para volver y descarga en el Grupo. En cada cosa se marca «Están todas» o se cuentan las que están y las rotas; al volver se ve qué falta o se rompió comparado con lo que salió. También se imprime la planilla. Los que están a cargo lo encuentran en Inventario → Camión.',
+    path: '/inventario/camion',
+    section: 'Tesorería',
+    keywords: ['camión', 'camion', 'carga', 'descarga', 'mesas', 'tablones', 'caballetes', 'logística', 'inventario', 'falta', 'roto', 'control', 'volver todo'],
+    show: (c) => c.can('camps', 'view') || c.can('inventory', 'view'),
+  },
+  {
     id: 'colores-momentos',
     title: 'Colores de los momentos',
     description:
