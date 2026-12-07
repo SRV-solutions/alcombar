@@ -587,11 +587,15 @@ export function MeetingPage() {
         }
         actions={
           <>
-            {saved ? (
-              <Button variant="secondary" onClick={() => window.print()} disabled={dirty} title={dirty ? 'Guardá antes de imprimir' : undefined}>
-                <Printer /> Imprimir
-              </Button>
-            ) : null}
+            {/* Siempre los mismos botones, en el mismo lugar: que «Guardar» no salte de renglón al aparecer «Imprimir» */}
+            <Button
+              variant="secondary"
+              onClick={() => window.print()}
+              disabled={dirty || !saved}
+              title={dirty ? 'Guardá antes de imprimir' : !saved ? 'Guardá el programa para imprimirlo' : undefined}
+            >
+              <Printer /> Imprimir
+            </Button>
             {canEdit ? (
               <Button onClick={save} loading={busy} disabled={!dirty}>
                 <Save /> Guardar programa
