@@ -238,10 +238,10 @@ export const HELP_INDEX: HelpEntry[] = [
     id: 'programa-sabado',
     title: 'Programa del sábado',
     description:
-      'El cronograma de la reunión o de un día de campamento, por momentos (hora, actividad o ficha, responsable). Se ordenan solos por hora y quedan plegados en un renglón; tocás uno para editarlo. Se guarda por fecha y se imprime.',
+      'El cronograma de la reunión o de un día de campamento, por momentos (hora, actividad o ficha, responsable). Se ordenan solos por hora y quedan plegados en un renglón; tocás uno para editarlo. Se guarda por fecha y se imprime. «Duplicar» lo copia a otra fecha (una semana después, por ejemplo) y en un día vacío «Copiar de otro día…» trae uno ya armado. Lo que dejás sin guardar queda como borrador en ese dispositivo hasta que lo guardes o lo descartes.',
     path: '/programa/sabado',
     section: 'Programa',
-    keywords: ['programa del sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'sábado', 'qué hacemos hoy', 'agenda de la reunión'],
+    keywords: ['programa del sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'sábado', 'qué hacemos hoy', 'agenda de la reunión', 'duplicar', 'copiar sábado', 'borrador', 'sin guardar'],
     show: can('activities', 'view'),
   },
   {

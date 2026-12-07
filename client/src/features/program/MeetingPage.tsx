@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FilePlus2, Lock, Megaphone, Wand2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, FilePlus2, Lock, Megaphone, Wand2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
 import { campDayMinute, formatDate, MEETING_RESPONSIBLE_PRESETS, meetingResponsibleLabel, meetingSchema, modelDayFor, sameMoment, splitMeetingNotes } from '@shared';
 import { api, ApiError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -13,6 +13,8 @@ import { ColorSwatches, momentStyle } from '../../components/MomentColors';
 import { useModelDay } from '../camps/ModelDay';
 import { ModelAsk } from '../camps/CampGridCard';
 import type { MeetingItemRow, MeetingResponse, SheetSummary } from './types';
+import { draftDates, draftWhen, readDraft, removeDraft, writeDraft, type MeetingDraft } from './meetingDraft';
+import { DuplicateMeetingDialog, longDay } from './MeetingDuplicate';
 
 interface Row {
   key: number;
@@ -42,11 +44,6 @@ function campDates(from: string, to: string): string[] {
   }
   return out;
 }
-/** «Domingo 4 de enero» */
-const longDay = (isoDate: string) => {
-  const s = new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** El próximo sábado (o hoy, si es sábado). */
@@ -108,6 +105,14 @@ const toRow = (i: MeetingItemRow): Row => {
 };
 const emptyRow = (time = ''): Row => ({ key: ++seq, time, activitySheetId: '', title: '', responsibleAdultId: '', responsibleText: '', other: false, durationMin: '', notes: '', materials: '', color: null });
 
+/** Un momento tal como queda en el borrador (sin la clave interna de la pantalla). */
+type DraftRow = Omit<Row, 'key'>;
+const toDraftRow = ({ key: _key, ...r }: Row): DraftRow => r;
+const fromDraftRow = (r: DraftRow): Row => ({ ...emptyRow(), ...r, key: ++seq });
+/** Firma de lo guardado: cada vez que alguien guarda, los momentos se vuelven a crear y cambia. */
+const savedSig = (p: MeetingResponse['program']) => (p ? `${p.id}:${p.items.map((i) => i.id ?? '').join(',')}:${p.notes ?? ''}` : 'nuevo');
+const sameDraft = (d: MeetingDraft<DraftRow>, rows: Row[], notes: string) => d.notes === notes && JSON.stringify(d.rows) === JSON.stringify(rows.map(toDraftRow));
+
 type GridItem = { time: string; title: string; durationMin: number | null; color?: string | null };
 /** Un momento de la grilla común del Grupo: fijo (se cambia en el campamento del Grupo). */
 function GridLine({ g }: { g: GridItem }) {
@@ -152,6 +157,7 @@ export function MeetingPage() {
   const { unitId, setUnitId, unit, options, loading } = useProgramUnit('view');
   const date = params.get('date') || upcomingSaturday();
   const setDate = (d: string) => {
+    if (d !== date && dirtyRef.current) toast.info(`Lo que no guardaste del ${formatDate(date)} quedó como borrador: lo encontrás al volver a ese día`);
     const n = new URLSearchParams(params);
     n.set('date', d);
     if (unitId) n.set('unitId', unitId);
@@ -177,7 +183,15 @@ export function MeetingPage() {
   const [openKey, setOpenKey] = useState<number | null>(null);
   const linked = useRef<string | null>(null);
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const userId = me?.user.id ?? '';
+  /** El borrador que se recuperó al entrar (o el que quedó viejo porque alguien guardó después). */
+  const [draftNote, setDraftNote] = useState<{ savedAt: string; stale?: MeetingDraft<DraftRow> } | null>(null);
+  /** De qué unidad y día son las filas que se están editando, y cómo estaba lo guardado al cargarlas. */
+  const loadedFor = useRef<{ unitId: string; date: string; base: string } | null>(null);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty && canEdit;
+  const [dupOpen, setDupOpen] = useState(false);
 
   // Cargar lo guardado cada vez que cambia la unidad, la fecha o vuelve del servidor.
   useEffect(() => {
@@ -185,10 +199,13 @@ export function MeetingPage() {
     const p = q.data.program;
     // Siempre en orden de hora, y todo plegado: se ve el día entero de un vistazo
     let loaded = sortByTime(p ? p.items.map(toRow) : []);
+    const base = savedSig(p);
+    loadedFor.current = unitId ? { unitId, date, base } : null;
     setNotes(p?.notes ?? '');
     setDirty(false);
     setRowErrors({});
     setOpenKey(null);
+    setDraftNote(null);
     // Vuelve de crear una ficha para un momento (?vincular=<ficha>&fila=<n>): se vincula y se guarda solo
     const link = params.get('vincular');
     const fila = Number(params.get('fila'));
@@ -205,9 +222,58 @@ export function MeetingPage() {
         return;
       }
     }
+    // Lo que se dejó sin guardar en este día: vuelve tal cual (si nadie guardó después)
+    const draft = q.data.canEdit && unitId ? readDraft<DraftRow>(userId, unitId, date) : null;
+    if (draft) {
+      if (sameDraft(draft, loaded, p?.notes ?? '')) removeDraft(userId, unitId, date);
+      else if (draft.base === base) {
+        setRows(sortByTime(draft.rows.map(fromDraftRow)));
+        setNotes(draft.notes);
+        setDirty(true);
+        setDraftNote({ savedAt: draft.savedAt });
+        return;
+      } else setDraftNote({ savedAt: draft.savedAt, stale: draft });
+    }
     setRows(loaded);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data, unitId, date]);
+
+  // Mientras hay cambios sin guardar, quedan como borrador en este navegador (del día que se está editando)
+  useEffect(() => {
+    const at = loadedFor.current;
+    if (!dirty || !canEdit || !at) return;
+    writeDraft<DraftRow>(userId, at.unitId, at.date, { rows: rows.map(toDraftRow), notes, base: at.base, savedAt: new Date().toISOString() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, notes, dirty]);
+  /** Vuelve a lo guardado y tira el borrador. */
+  const discardDraft = () => {
+    removeDraft(userId, unitId, date);
+    const p = q.data?.program ?? null;
+    if (loadedFor.current) loadedFor.current.base = savedSig(p);
+    setRows(sortByTime(p ? p.items.map(toRow) : []));
+    setNotes(p?.notes ?? '');
+    setDirty(false);
+    setRowErrors({});
+    setOpenKey(null);
+    setDraftNote(null);
+    toast.ok('Borrador descartado');
+  };
+  /** Recupera un borrador aunque después alguien haya guardado: al guardarlo, reemplaza lo de ellos. */
+  const recoverStaleDraft = () => {
+    const d = draftNote?.stale;
+    if (!d) return;
+    if (loadedFor.current) loadedFor.current.base = savedSig(q.data?.program ?? null);
+    setRows(sortByTime(d.rows.map(fromDraftRow)));
+    setNotes(d.notes);
+    setDirty(true);
+    setOpenKey(null);
+    setDraftNote({ savedAt: d.savedAt });
+  };
+  const otherDrafts = useMemo(
+    () => (canEdit ? draftDates(userId, unitId).filter((d) => d !== date) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userId, unitId, date, canEdit, dirty],
+  );
 
   const sheetById = useMemo(() => new Map((sheets.data ?? []).map((s) => [s.id, s])), [sheets.data]);
   // Momentos que se pisan con el siguiente: terminan después de que el otro empieza
@@ -334,23 +400,24 @@ export function MeetingPage() {
   };
 
   /** Guarda el programa (las filas que se le pasan). Devuelve si salió bien. */
+  const payloadFor = (rowsArg: Row[], notesArg: string, dateArg: string) => ({
+    unitId,
+    date: dateArg,
+    notes: notesArg,
+    items: rowsArg.map((r) => ({
+      time: r.time,
+      activitySheetId: r.activitySheetId || null,
+      title: r.title,
+      responsibleAdultId: r.responsibleAdultId || null,
+      responsibleText: r.responsibleAdultId ? null : r.responsibleText.trim() || null,
+      durationMin: r.durationMin,
+      notes: r.notes,
+      materials: r.materials,
+      color: r.color,
+    })),
+  });
   const persist = async (rowsArg: Row[], notesArg: string, okMessage = 'Programa guardado'): Promise<boolean> => {
-    const payload = {
-      unitId,
-      date,
-      notes: notesArg,
-      items: rowsArg.map((r) => ({
-        time: r.time,
-        activitySheetId: r.activitySheetId || null,
-        title: r.title,
-        responsibleAdultId: r.responsibleAdultId || null,
-        responsibleText: r.responsibleAdultId ? null : r.responsibleText.trim() || null,
-        durationMin: r.durationMin,
-        notes: r.notes,
-        materials: r.materials,
-        color: r.color,
-      })),
-    };
+    const payload = payloadFor(rowsArg, notesArg, date);
     const check = meetingSchema.safeParse(payload);
     if (!check.success) {
       const errs: Record<number, string> = {};
@@ -365,6 +432,8 @@ export function MeetingPage() {
     setBusy(true);
     try {
       await api.put('/program/meetings', payload);
+      removeDraft(userId, unitId, date);
+      setDraftNote(null);
       toast.ok(okMessage);
       setDirty(false);
       setRowErrors({});
@@ -383,6 +452,34 @@ export function MeetingPage() {
     const sorted = sortByTime(rows);
     if (sorted !== rows) setRows(sorted);
     void persist(sorted, notes);
+  };
+  /** Duplicar: primero se guarda lo que haya sin guardar (si falla, no se abre), así se copia lo que se ve. */
+  const openDuplicate = async () => {
+    if (dirty) {
+      const sorted = sortByTime(rows);
+      if (sorted !== rows) setRows(sorted);
+      if (!(await persist(sorted, notes))) return;
+    }
+    setDupOpen(true);
+  };
+  /** Trae a este día los momentos de otro (queda sin guardar, para revisarlo). */
+  const copyFrom = async (from: string) => {
+    if (!from) return;
+    try {
+      const r = await qc.fetchQuery({ queryKey: ['program-meeting', unitId, from], queryFn: () => api.get<MeetingResponse>(`/program/meetings${qs({ unitId, date: from })}`) });
+      const items = r.program?.items ?? [];
+      if (!items.length) {
+        toast.info(`El ${formatDate(from)} no tiene momentos`);
+        return;
+      }
+      setRows(sortByTime([...rows, ...items.map(toRow)]));
+      if (!notes.trim() && r.program?.notes) setNotes(r.program.notes);
+      setOpenKey(null);
+      setDirty(true);
+      toast.ok(`Se copiaron ${items.length} momentos del ${formatDate(from)}: revisalos y guardá`);
+    } catch (e) {
+      toast.error(e);
+    }
   };
   /** Antes de irse a otro día o volver al campamento, se guarda lo que haya sin guardar (si falla, se queda). */
   const leave = async (go: () => void) => {
@@ -522,6 +619,16 @@ export function MeetingPage() {
           </Button>
         ) : null}
       </div>
+      {otherDrafts.length ? (
+        <div className="draft-days no-print" id="meeting-other-drafts">
+          <span className="muted">Borradores sin guardar:</span>
+          {otherDrafts.map((d) => (
+            <Button key={d} size="sm" variant="ghost" onClick={() => setDate(d)}>
+              {formatDate(d)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       {camp ? (
         <div className="camp-bar mb no-print" id="camp-bar">
@@ -561,11 +668,48 @@ export function MeetingPage() {
         q.error ? <ErrorBox error={q.error} /> : <Loading />
       ) : canEdit ? (
         <div className="no-print">
-          {dirty ? <div className="alert alert-warn mb">Hay cambios sin guardar.</div> : null}
+          {draftNote?.stale ? (
+            <div className="alert alert-warn mb draft-alert" id="meeting-draft-stale">
+              <span>
+                Tenés un borrador de este día que dejaste sin guardar ({draftWhen(draftNote.savedAt)}), pero después alguien guardó cambios en el programa. Si recuperás el
+                borrador y lo guardás, reemplaza lo de ellos.
+              </span>
+              <span className="row" style={{ gap: 6 }}>
+                <Button size="sm" variant="secondary" onClick={recoverStaleDraft}>
+                  Ver mi borrador
+                </Button>
+                <Button size="sm" variant="ghost" onClick={discardDraft}>
+                  Descartarlo
+                </Button>
+              </span>
+            </div>
+          ) : dirty && draftNote ? (
+            <div className="alert alert-info mb draft-alert" id="meeting-draft">
+              <span>
+                <strong>Borrador sin guardar</strong> ({draftWhen(draftNote.savedAt)}): está como lo dejaste. Guardalo para que lo vea el resto del equipo.
+              </span>
+              <span className="row" style={{ gap: 6 }}>
+                <Button size="sm" loading={busy} onClick={save}>
+                  <Save /> Guardar
+                </Button>
+                <ConfirmButton size="sm" variant="ghost" title="Descartar el borrador" message="Se pierden los cambios que no guardaste y queda el programa como estaba guardado." confirmLabel="Descartar" onConfirm={async () => discardDraft()}>
+                  Descartar borrador
+                </ConfirmButton>
+              </span>
+            </div>
+          ) : dirty ? (
+            <div className="alert alert-warn mb" id="meeting-dirty">
+              Hay cambios sin guardar. Si te vas, quedan como borrador en este dispositivo hasta que los guardes.
+            </div>
+          ) : null}
           <Card
             title={`${unit?.name ?? ''} · ${formatDate(date)}`}
             actions={
               saved ? (
+                <span className="row" style={{ gap: 6 }}>
+                <Button size="sm" variant="secondary" id="btn-duplicate" loading={busy && !dupOpen} disabled={!saved.items.length && !rows.length} onClick={() => void openDuplicate()} title="Copiar este programa a otra fecha">
+                  <Copy /> Duplicar
+                </Button>
                 <ConfirmButton
                   size="sm"
                   title="Borrar programa"
@@ -574,6 +718,7 @@ export function MeetingPage() {
                   onConfirm={async () => {
                     try {
                       await api.del(`/program/meetings${qs({ unitId, date })}`);
+                      removeDraft(userId, unitId, date);
                       toast.ok('Programa borrado');
                       await qc.invalidateQueries({ queryKey: ['program-meeting', unitId, date] });
                       void qc.invalidateQueries({ queryKey: ['program-meeting-dates', unitId] });
@@ -584,6 +729,7 @@ export function MeetingPage() {
                 >
                   <Trash2 /> Borrar
                 </ConfirmButton>
+                </span>
               ) : null
             }
           >
@@ -775,12 +921,38 @@ export function MeetingPage() {
                     <Wand2 /> Traer el día modelo
                   </Button>
                 ) : null}
+                {!rows.length && (dates.data ?? []).some((d) => d !== date) ? (
+                  <Select value="" onChange={(e) => void copyFrom(e.target.value)} aria-label="Copiar de otro día" id="meeting-copy-from" style={{ width: 'auto' }}>
+                    <option value="">Copiar de otro día…</option>
+                    {(dates.data ?? [])
+                      .filter((d) => d !== date)
+                      .map((d) => (
+                        <option key={d} value={d}>
+                          {longDay(d)} {d.slice(0, 4) !== date.slice(0, 4) ? d.slice(0, 4) : ''}
+                        </option>
+                      ))}
+                  </Select>
+                ) : null}
                 <LinkButton to={`/programa/fichas/nueva${qs({ unitId })}`} variant="ghost">
                   Crear una ficha nueva
                 </LinkButton>
               </span>
               {total ? <span className="muted">Duración total: {minutes(total)}</span> : null}
             </div>
+            {dupOpen && unitId ? (
+              <DuplicateMeetingDialog
+                unitId={unitId}
+                unitName={unit?.name ?? 'la unidad'}
+                from={date}
+                count={rows.length}
+                payload={(to) => payloadFor(sortByTime(rows), notes, to)}
+                onClose={() => setDupOpen(false)}
+                onDone={(to) => {
+                  setDupOpen(false);
+                  setDate(to);
+                }}
+              />
+            ) : null}
             {modelAsk && camp ? (
               <ModelAsk
                 hasItems={false}

@@ -136,3 +136,8 @@
 .meeting-item.colored.open { border-left-color: var(--mc-strong); }
 .meeting-row .mc-swatches { margin-top: 2px; }
 .meeting-item.open.colored.mc { background: var(--surface-2); color: var(--text); }
+
+/* Borrador del programa del sábado (lo que quedó sin guardar en este navegador) */
+.draft-alert { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.draft-alert > span:first-child { flex: 1 1 260px; }
+.draft-days { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; margin: -4px 0 12px; font-size: 0.9rem; }

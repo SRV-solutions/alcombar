@@ -576,8 +576,8 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: 'programa-del-sabado',
     title: 'Programa del sábado',
-    description: 'Armar el cronograma de la reunión por momentos e imprimirlo.',
-    keywords: ['sábado', 'reunión', 'cronograma', 'horarios', 'momentos'],
+    description: 'Armar el cronograma de la reunión por momentos, duplicarlo a otro sábado e imprimirlo.',
+    keywords: ['sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'duplicar', 'copiar', 'borrador'],
     audience: (c) => c.can('activities', 'view'),
     steps: [
       {
@@ -619,6 +619,17 @@ export const TUTORIALS: Tutorial[] = [
         pose: 'think',
         title: 'Guardar e imprimir',
         text: 'Guardalo para que lo vea el resto del equipo, e imprimilo para tenerlo a mano en la reunión.',
+      },
+      {
+        pose: 'think',
+        title: 'Si te vas sin guardar, queda como borrador',
+        text: 'Lo que cambiaste y no guardaste queda como borrador en este celular o compu: si te vas a otra pantalla, cambiás de día o se cierra la pestaña, al volver a ese día está como lo dejaste. Arriba te aviso «Borrador sin guardar» con «Guardar» y «Descartar borrador», y debajo de la fecha ves los otros días que tienen borrador. El resto del equipo lo ve recién cuando lo guardás.',
+      },
+      {
+        target: { selector: '#btn-duplicate' },
+        pose: 'point',
+        title: 'Duplicar un sábado',
+        text: '«Duplicar» copia este programa a otra fecha (por defecto, una semana después): los mismos momentos con sus horarios, fichas, responsables, notas y colores. Si esa fecha ya tenía programa, te aviso antes de reemplazarlo. Y al revés: en un día vacío, «Copiar de otro día…» trae los momentos de uno ya guardado para que los revises y guardes.',
       },
       { pose: 'cheer', title: '¡Siempre listos!', text: 'Con el programa armado, el sábado fluye.' },
     ],
