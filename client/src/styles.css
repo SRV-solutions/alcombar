@@ -550,3 +550,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 /* Usuarios: nombre, email y adulto en una sola columna */
 .user-cell { min-width: 180px; }
 .user-email { font-size: 0.82rem; overflow-wrap: anywhere; }
+
+/* «Hasta»: hora de fin de un momento (components/EndTime) */
+.end-time { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.end-time .end-days { font-size: 0.85rem; padding-top: 4px; padding-bottom: 4px; }
+.end-msg { font-size: 0.78rem; line-height: 1.3; }
+.end-msg.is-error { color: var(--danger); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.end-msg.is-warn { color: color-mix(in srgb, var(--warn) 80%, var(--text)); }
+.end-fix, .end-other { background: none; border: 0; padding: 0; font: inherit; font-size: 0.78rem; color: var(--primary); text-decoration: underline; cursor: pointer; text-align: left; }
+.end-other { color: var(--muted); }

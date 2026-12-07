@@ -606,8 +606,8 @@ export const TUTORIALS: Tutorial[] = [
       },
       {
         pose: 'think',
-        title: 'Horas que no se pisan',
-        text: 'Si cambiás la hora de un momento, se acomodan los minutos de ese y del anterior; si cambiás los minutos, se corre la hora del siguiente. Si aun así dos se pisan, te aviso debajo.',
+        title: 'Desde y hasta',
+        text: 'Cada momento tiene hora de inicio y hora de fin («Hasta»). Lo normal es que termine el mismo día; si termina al otro día (el viaje de vuelta de 20:00 a 10:00), tocá «¿Termina otro día?» y elegí «el día siguiente»: al otro día aparece arriba como «Sigue del…». La madrugada cuenta como esa misma noche, y si ponés un fin antes del inicio o algo que dura más de 12 horas el mismo día, te aviso. Si dos momentos van pegados y cambiás el fin del primero, el segundo se corre con él; si se pisan, te aviso debajo.',
       },
       {
         pose: 'point',

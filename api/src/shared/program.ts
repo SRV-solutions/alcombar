@@ -173,7 +173,8 @@ export const meetingItemSchema = z
     title: optStr(200),
     responsibleAdultId: optUuid,
     responsibleText: optStr(120),
-    durationMin: optInt(0, 600),
+    // Hasta una semana: un momento puede terminar otro día (el viaje de vuelta de 20:00 a 10:00)
+    durationMin: optInt(0, 7 * 24 * 60),
     notes: optStr(500),
     materials: optStr(300),
     color: optMomentColor,

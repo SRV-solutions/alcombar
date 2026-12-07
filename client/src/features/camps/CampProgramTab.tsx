@@ -4,7 +4,8 @@ import { CalendarPlus, Download, FileText, LayoutGrid, List, Pencil, Users } fro
 import { campDayMinute, sameMoment } from '@shared';
 import { adultName } from '../../lib/queries';
 import { Badge, Card, Empty, UnitBadge } from '../../components/ui';
-import { minutes, SheetStatusBadge } from '../program/common';
+import { SheetStatusBadge } from '../program/common';
+import { durationText, endOf, untilText } from '../../lib/timeRange';
 import { CampGridCard } from './CampGridCard';
 import { CampSchedule } from './CampSchedule';
 import { momentStyle } from '../../components/MomentColors';
@@ -28,7 +29,7 @@ const longDate = (iso: string) => {
 
 function Item({ i, canView }: { i: CampProgramItem; canView: boolean }) {
   const color = momentStyle(i.color);
-  const meta = [i.responsible ? `A cargo: ${adultName(i.responsible)}` : i.responsibleText ? `A cargo: ${i.responsibleText}` : null, i.durationMin ? minutes(i.durationMin) : null, i.notes, i.materials ? `Materiales: ${i.materials}` : null].filter(Boolean);
+  const meta = [i.responsible ? `A cargo: ${adultName(i.responsible)}` : i.responsibleText ? `A cargo: ${i.responsibleText}` : null, i.durationMin ? `${durationText(i.durationMin)}${(endOf(i.time, i.durationMin)?.days ?? 0) > 0 ? ` (hasta ${untilText(i.time, i.durationMin)})` : ''}` : null, i.notes, i.materials ? `Materiales: ${i.materials}` : null].filter(Boolean);
   return (
     <li className={`camp-item${color ? ' mc colored' : ''}`} style={color}>
       <span className="time">{i.time ?? ''}</span>

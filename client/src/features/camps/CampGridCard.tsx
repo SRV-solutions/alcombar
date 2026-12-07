@@ -5,6 +5,7 @@ import { api } from '../../lib/api';
 import { useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Button, Card, Checkbox, Field, Input, Modal } from '../../components/ui';
+import { EndTime } from '../../components/EndTime';
 import { useModelDay } from './ModelDay';
 import { ColorDot } from '../../components/MomentColors';
 import type { CampDetail, CampGrid } from './types';
@@ -227,6 +228,13 @@ export function CampGridCard({ c, refetch }: { c: CampDetail; refetch: () => unk
                         </Field>
                       </div>
                       <div className="grid-items">
+                        {d.items.length ? (
+                          <div className="grid-item grid-item-head" aria-hidden>
+                            <span>Desde</span>
+                            <span>Momento</span>
+                            <span>Hasta</span>
+                          </div>
+                        ) : null}
                         {d.items.map((i) => (
                           <div key={i.key} className="grid-item">
                             <Input
@@ -237,7 +245,7 @@ export function CampGridCard({ c, refetch }: { c: CampDetail; refetch: () => unk
                               onBlur={() => change(d.date, { items: [...d.items].sort(byTime) })}
                             />
                             <Input value={i.title} placeholder="Diana, Almuerzo, Celebración…" maxLength={120} aria-label="Momento" onChange={(e) => changeItem(d.date, i.key, { title: e.target.value })} />
-                            <Input type="number" min="0" max="600" value={i.durationMin} placeholder="min" aria-label="Minutos" onChange={(e) => changeItem(d.date, i.key, { durationMin: e.target.value })} />
+                            <EndTime start={i.time} durationMin={i.durationMin} onChange={(v) => changeItem(d.date, i.key, { durationMin: v })} date={d.date} multiDay compact label="Hasta" />
                             <ColorDot value={i.color} onChange={(k) => changeItem(d.date, i.key, { color: k })} label={`Color de ${i.title || 'este momento'}`} />
                             <Button variant="ghost" size="sm" aria-label={`Quitar ${i.title}`} onClick={() => change(d.date, { items: d.items.filter((x) => x.key !== i.key) })}>
                               <Trash2 />

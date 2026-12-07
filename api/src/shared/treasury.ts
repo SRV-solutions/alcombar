@@ -453,7 +453,7 @@ const optHhmm = z
   .nullish()
   .transform((v) => (v ? v : null));
 const optMinutes = z
-  .union([z.literal(''), z.coerce.number().int('Minutos enteros').min(0).max(600)])
+  .union([z.literal(''), z.coerce.number().int('Minutos enteros').min(0).max(7 * 24 * 60, 'Un momento puede durar hasta una semana')])
   .nullish()
   .transform((v) => (v === '' || v == null ? null : Number(v)));
 

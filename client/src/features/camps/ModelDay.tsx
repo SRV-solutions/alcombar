@@ -5,6 +5,8 @@ import { campModelDaySchema, DEFAULT_CAMP_MODEL_DAY, formatDate, type CampModelI
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Button, ErrorBox, Input, Loading, Modal } from '../../components/ui';
+import { EndTime } from '../../components/EndTime';
+import { untilText } from '../../lib/timeRange';
 import type { ModelDay } from './types';
 import { ColorDot, momentStyle } from '../../components/MomentColors';
 
@@ -102,7 +104,7 @@ export function ModelDayDialog({ onClose }: { onClose: () => void }) {
                 <tr>
                   <th>Hora</th>
                   <th>Momento</th>
-                  <th className="num">Min.</th>
+                  <th>Hasta</th>
                   <th className="check-cell">1.er día</th>
                   <th className="check-cell">Último día</th>
                   <th className="check-cell">Color</th>
@@ -114,8 +116,8 @@ export function ModelDayDialog({ onClose }: { onClose: () => void }) {
                   <tr key={r.key}>
                     <td>{ro ? r.time : <Input type="time" value={r.time} onChange={(e) => update(r.key, { time: e.target.value })} aria-label="Hora" />}</td>
                     <td>{ro ? r.title : <Input value={r.title} onChange={(e) => update(r.key, { title: e.target.value })} aria-label="Momento" maxLength={120} />}</td>
-                    <td className="num">
-                      {ro ? r.durationMin : <Input type="number" min="0" max="600" value={r.durationMin} onChange={(e) => update(r.key, { durationMin: e.target.value })} aria-label="Minutos" />}
+                    <td>
+                      {ro ? untilText(r.time, r.durationMin) : <EndTime start={r.time} durationMin={r.durationMin} onChange={(v) => update(r.key, { durationMin: v })} compact label="Hasta" />}
                     </td>
                     <td className="check-cell">
                       <input type="checkbox" disabled={ro} checked={r.firstDay} onChange={(e) => update(r.key, { firstDay: e.target.checked })} aria-label={`${r.title}: va el primer día`} />

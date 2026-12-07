@@ -9,7 +9,8 @@ import { adultName, useAdults, useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Button, Checkbox, ConfirmButton, Field, Input, Modal, Select } from '../../components/ui';
 import { ColorSwatches, momentStyle } from '../../components/MomentColors';
-import { minutes } from '../program/common';
+import { EndTime } from '../../components/EndTime';
+import { durationText, untilText } from '../../lib/timeRange';
 import { useModelDay } from './ModelDay';
 import { campDatesList, shortDay } from './CampGridCard';
 import type { SheetSummary } from '../program/types';
@@ -37,9 +38,17 @@ interface Block {
   color: string | null;
   item?: CampProgramItem;
   g?: GridItem;
+  /** Termina otro día: acá se corta y sigue en la columna siguiente. */
+  goesOn?: boolean;
+  /** Viene del día anterior (el viaje de vuelta que salió a la noche): el día y la hora en que empezó. */
+  fromDate?: string;
+  fromStart?: number;
   lane: number;
   lanes: number;
 }
+/** Fin de un día de campamento en la grilla: las 05:00 del día siguiente (la madrugada es la noche de ese día). */
+const DAY_END = 24 * 60 + 5 * 60;
+const DAY_START = 5 * 60;
 /** Acomoda los momentos que se pisan uno al lado del otro (como un calendario). */
 function layout(list: Omit<Block, 'lane' | 'lanes'>[]): Block[] {
   const sorted = [...list].sort((a, b) => a.start - b.start || b.end - a.end);
@@ -129,21 +138,35 @@ export function CampSchedule({ c, refetch }: { c: CampDetail; refetch: () => unk
           item: i,
         })),
     ].sort((a, b) => a.start - b.start);
-    const blocks = layout(
-      raw.map((x, k) => {
-        // Sin duración: hasta el próximo momento (entre 15 min y 1 h), o media hora
-        const next = raw.slice(k + 1).find((y) => y.start > x.start);
-        const guess = next ? Math.min(60, Math.max(15, next.start - x.start)) : 30;
-        const len = Math.max(15, x.dur || guess);
-        return { key: `${x.kind}-${k}-${x.start}`, kind: x.kind, start: x.start, end: x.start + len, title: x.title, sub: x.sub, color: x.color, item: x.item, g: x.g };
-      }),
-    );
-    return { date, idx, g, day, blocks, untimed: uItems.filter((i) => !isTime(i.time)) };
+    const pre: Omit<Block, 'lane' | 'lanes'>[] = raw.map((x, k) => {
+      // Sin duración: hasta el próximo momento (entre 15 min y 1 h), o media hora
+      const next = raw.slice(k + 1).find((y) => y.start > x.start);
+      const guess = next ? Math.min(60, Math.max(15, next.start - x.start)) : 30;
+      const len = Math.max(15, x.dur || guess);
+      return { key: `${x.kind}-${k}-${x.start}`, kind: x.kind, start: x.start, end: x.start + len, title: x.title, sub: x.sub, color: x.color, item: x.item, g: x.g };
+    });
+    return { date, idx, g, day, pre, blocks: [] as Block[], untimed: uItems.filter((i) => !isTime(i.time)) };
   });
-
-  const all = columns.flatMap((col) => col.blocks);
-  const from = Math.floor(Math.min(8 * 60, ...all.map((b) => b.start)) / 60) * 60;
-  const to = Math.ceil(Math.max(22 * 60, ...all.map((b) => b.end)) / 60) * 60;
+  // Lo que termina otro día (el viaje de vuelta de 20:00 a 10:00) sigue en la columna del día siguiente
+  columns.forEach((col, k) => {
+    const next = columns[k + 1];
+    for (const b of col.pre) {
+      if (b.end <= DAY_END) continue;
+      b.goesOn = true;
+      if (next)
+        next.pre.push({ ...b, key: `${b.key}-sigue-${k}`, start: DAY_START, end: b.end - 24 * 60, goesOn: false, fromDate: b.fromDate ?? col.date, fromStart: b.fromStart ?? b.start });
+    }
+  });
+  // El alto de la grilla sale de lo de cada día, no de lo que sigue de un día al otro
+  const own = columns.flatMap((col) => col.pre);
+  const from = Math.floor(Math.min(8 * 60, ...own.filter((b) => !b.fromDate).map((b) => b.start)) / 60) * 60;
+  const to = Math.ceil(Math.max(22 * 60, ...own.filter((b) => !b.goesOn).map((b) => b.end)) / 60) * 60;
+  for (const col of columns) {
+    const fitted = col.pre
+      .map((b) => ({ ...b, start: b.fromDate ? Math.max(b.start, from) : b.start, end: Math.min(b.end, to) }))
+      .filter((b) => b.end - b.start >= 10);
+    col.blocks = layout(fitted);
+  }
   const height = (to - from) * PX;
   const hours: number[] = [];
   for (let m = from; m < to; m += 60) hours.push(m);
@@ -244,6 +267,7 @@ export function CampSchedule({ c, refetch }: { c: CampDetail; refetch: () => unk
             >
               {col.blocks.map((b) => {
                 const h = (b.end - b.start) * PX;
+                const at = b.fromDate ?? col.date;
                 return (
                   <button
                     key={b.key}
@@ -258,15 +282,16 @@ export function CampSchedule({ c, refetch }: { c: CampDetail; refetch: () => unk
                     }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      openBlock(col.date, b);
+                      openBlock(at, b);
                     }}
-                    title={`${hhmm(b.start)} ${b.title}${b.sub ? ` · ${b.sub}` : ''}`}
+                    title={`${b.fromDate ? `Sigue del ${shortDay(b.fromDate)}, hasta las ${hhmm(b.end)}` : hhmm(b.start)} ${b.title}${b.sub ? ` · ${b.sub}` : ''}${b.goesOn ? ' · sigue al día siguiente' : ''}`}
                   >
                     <span className="cs-it-line">
-                      <span className="cs-it-time">{hhmm(b.start)}</span> <span className="cs-it-title">{b.title}</span>
+                      <span className="cs-it-time">{b.fromDate ? `↳ hasta ${hhmm(b.end)}` : hhmm(b.start)}</span> <span className="cs-it-title">{b.title}</span>
                       {b.kind === 'g' && !gridEditable ? <Lock className="cs-it-lock" aria-label="Grilla del Grupo" /> : null}
                     </span>
                     {h >= 40 && b.sub && b.kind === 'u' ? <span className="cs-it-sub">{b.sub}</span> : null}
+                    {h >= 40 && (b.goesOn || b.fromDate) ? <span className="cs-it-sub">{b.goesOn ? 'Sigue al día siguiente ↓' : `Viene del ${shortDay(b.fromDate!)}`}</span> : null}
                   </button>
                 );
               })}
@@ -484,11 +509,11 @@ function UnitMomentDialog({
               ))}
             </Select>
           </Field>
-          <Field label="Hora">
+          <Field label="Desde">
             <Input type="time" value={f.time} onChange={(e) => set({ time: e.target.value })} />
           </Field>
-          <Field label="Minutos" hint={isTime(f.time) && Number(f.durationMin) > 0 ? `Hasta las ${hhmm(campDayMinute(f.time) + Number(f.durationMin))}` : undefined}>
-            <Input type="number" min={0} max={600} value={f.durationMin} onChange={(e) => set({ durationMin: e.target.value })} />
+          <Field label="Hasta">
+            <EndTime start={f.time} durationMin={f.durationMin} onChange={(v) => set({ durationMin: v })} date={f.date} multiDay />
           </Field>
         </div>
         <Field label="Ficha REME (opcional)" full>
@@ -692,11 +717,11 @@ function GridMomentDialog({ c, edit, onClose, onSaved }: { c: CampDetail; edit: 
               ))}
             </Select>
           </Field>
-          <Field label="Hora">
+          <Field label="Desde">
             <Input type="time" value={f.time} onChange={(e) => set({ time: e.target.value })} />
           </Field>
-          <Field label="Minutos">
-            <Input type="number" min={0} max={600} value={f.durationMin} onChange={(e) => set({ durationMin: e.target.value })} />
+          <Field label="Hasta">
+            <EndTime start={f.time} durationMin={f.durationMin} onChange={(v) => set({ durationMin: v })} date={f.date} multiDay />
           </Field>
         </div>
         <Field label="Momento" full>
@@ -807,9 +832,9 @@ function ReadOnlyDialog({ c, date, b, onClose }: { c: CampDetail; date: string; 
   const i = b.item;
   const rows: [string, string][] = [
     ['Día', shortDay(date)],
-    ['Hora', `${hhmm(b.start)}${(i?.durationMin ?? b.g?.durationMin) ? ` a ${hhmm(b.start + (i?.durationMin ?? b.g?.durationMin ?? 0))}` : ''}`],
+    ['Hora', `${hhmm(b.fromStart ?? b.start)}${(i?.durationMin ?? b.g?.durationMin) ? ` a ${untilText(hhmm(b.fromStart ?? b.start), i?.durationMin ?? b.g?.durationMin, date)}` : ''}`],
   ];
-  if (i?.durationMin ?? b.g?.durationMin) rows.push(['Duración', minutes(i?.durationMin ?? b.g?.durationMin ?? null)]);
+  if (i?.durationMin ?? b.g?.durationMin) rows.push(['Duración', durationText(i?.durationMin ?? b.g?.durationMin ?? null)]);
   if (i) {
     if (i.sheet) rows.push(['Ficha', `${i.sheet.code} · ${i.sheet.name}`]);
     const who = i.responsible ? adultName(i.responsible) : i.responsibleText;

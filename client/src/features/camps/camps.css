@@ -84,7 +84,9 @@
 .gd-theme { color: var(--muted); font-style: italic; }
 .grid-day-body { padding: 4px 12px 14px; display: flex; flex-direction: column; gap: 12px; }
 .grid-items { display: flex; flex-direction: column; gap: 6px; }
-.grid-item { display: grid; grid-template-columns: 110px minmax(0, 1fr) 80px 28px 40px; gap: 8px; align-items: center; }
+.grid-item { display: grid; grid-template-columns: 110px minmax(0, 1fr) 128px 28px 40px; gap: 8px; align-items: start; }
+.grid-item > button, .grid-item > .color-dot { margin-top: 4px; }
+.grid-item-head { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
 .grid-items-ro { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .grid-items-ro .time { display: inline-block; width: 52px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
 .camp-day-grid { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: -2px 0 8px; font-size: 0.9rem; }
@@ -95,10 +97,12 @@
 .model-day td { vertical-align: middle; }
 .model-day input[type='time'] { min-width: 100px; }
 .model-day input[type='number'] { width: 76px; }
+.model-day .end-time { min-width: 110px; }
 @media (max-width: 700px) {
   .grid-day-head { grid-template-columns: minmax(0, 1fr) 40px 20px; }
   .grid-day-head .gd-info { grid-column: 1 / 2; grid-row: 2; }
   .grid-item { grid-template-columns: 96px minmax(0, 1fr) 40px; }
+  .grid-item-head { display: none; }
   .grid-item > :nth-child(1) { grid-area: 1 / 1; }
   .grid-item > :nth-child(2) { grid-area: 1 / 2; }
   .grid-item > :nth-child(3) { grid-area: 2 / 1; }

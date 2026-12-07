@@ -8,13 +8,15 @@ import { useAuth } from '../../lib/auth';
 import { adultName, useAdults } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Button, Card, ConfirmButton, Empty, ErrorBox, Field, Input, LinkButton, Loading, PageHeader, Select, Textarea } from '../../components/ui';
-import { minutes, UnitSelect, useProgramUnit } from './common';
+import { UnitSelect, useProgramUnit } from './common';
 import { ColorSwatches, momentStyle } from '../../components/MomentColors';
 import { useModelDay } from '../camps/ModelDay';
 import { ModelAsk } from '../camps/CampGridCard';
 import type { MeetingItemRow, MeetingResponse, SheetSummary } from './types';
 import { draftDates, draftWhen, readDraft, removeDraft, writeDraft, type MeetingDraft } from './meetingDraft';
 import { DuplicateMeetingDialog, longDay } from './MeetingDuplicate';
+import { EndTime } from '../../components/EndTime';
+import { dayAfter, durationText, endOf } from '../../lib/timeRange';
 
 interface Row {
   key: number;
@@ -114,6 +116,10 @@ const savedSig = (p: MeetingResponse['program']) => (p ? `${p.id}:${p.items.map(
 const sameDraft = (d: MeetingDraft<DraftRow>, rows: Row[], notes: string) => d.notes === notes && JSON.stringify(d.rows) === JSON.stringify(rows.map(toDraftRow));
 
 type GridItem = { time: string; title: string; durationMin: number | null; color?: string | null };
+const gridEnd = (g: GridItem) => {
+  const r = endOf(g.time, g.durationMin);
+  return r ? `${r.end}${r.days ? ` (${r.days === 1 ? 'día siguiente' : `${r.days} días después`})` : ''}` : '';
+};
 /** Un momento de la grilla común del Grupo: fijo (se cambia en el campamento del Grupo). */
 function GridLine({ g }: { g: GridItem }) {
   return (
@@ -121,14 +127,14 @@ function GridLine({ g }: { g: GridItem }) {
       <div className="meeting-summary is-fixed" title="Es de la grilla común del Grupo: se cambia en el campamento del Grupo">
         <span className="ms-time">
           {g.time}
-          {g.durationMin ? <span className="ms-end"> a {addMinutes(g.time, g.durationMin)}</span> : null}
+          {g.durationMin ? <span className="ms-end"> a {gridEnd(g)}</span> : null}
         </span>
         <span className="ms-what">
           <strong>{g.title}</strong>
           <span className="ms-sheet">Grilla del Grupo</span>
         </span>
         <span className="ms-who">Todos</span>
-        <span className="ms-dur">{g.durationMin ? minutes(g.durationMin) : ''}</span>
+        <span className="ms-dur">{durationText(g.durationMin)}</span>
         <span className="ms-icons">
           <Lock className="ms-lock" aria-label="Fijo" />
         </span>
@@ -136,6 +142,36 @@ function GridLine({ g }: { g: GridItem }) {
     </div>
   );
 }
+/** Un momento que empezó el día anterior y sigue hoy (el viaje de vuelta que sale a la noche y llega a la mañana). */
+interface Carried {
+  title: string;
+  from: string;
+  fromDate: string;
+  end: string | null;
+  who: string;
+  color: string | null;
+}
+function CarryLine({ c }: { c: Carried }) {
+  return (
+    <div className={`meeting-item grid-line${c.color ? ' mc colored' : ''}`} style={momentStyle(c.color)}>
+      <div className="meeting-summary is-fixed" title="Empezó el día anterior: se cambia en ese día">
+        <span className="ms-time">{c.end ? <>hasta {c.end}</> : 'Todo el día'}</span>
+        <span className="ms-what">
+          <strong>{c.title}</strong>
+          <span className="ms-sheet">
+            Sigue del {dayAfter(c.fromDate, 0)} (desde las {c.from})
+          </span>
+        </span>
+        <span className="ms-who">{c.who}</span>
+        <span className="ms-dur" />
+        <span className="ms-icons">
+          <Lock className="ms-lock" aria-label="Del día anterior" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** Intercala los momentos de la grilla entre los de la unidad, por hora (los de la unidad sin hora quedan donde están). */
 function interleave<R, G extends { time: string }>(rows: R[], grid: G[], timeOf: (r: R) => string): ({ kind: 'r'; r: R; i: number } | { kind: 'g'; g: G })[] {
   const out: ({ kind: 'r'; r: R; i: number } | { kind: 'g'; g: G })[] = [];
@@ -168,6 +204,23 @@ export function MeetingPage() {
     queryFn: () => api.get<MeetingResponse>(`/program/meetings${qs({ unitId, date })}`),
     enabled: !!unitId && !!date,
     refetchOnWindowFocus: false,
+  });
+  // El día anterior: lo que empezó ahí y termina hoy (un viaje de noche) se muestra al principio
+  const prevDate = useMemo(() => {
+    const d = new Date(`${date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+  }, [date]);
+  const prevQ = useQuery({
+    queryKey: ['program-meeting', unitId, prevDate],
+    queryFn: () => api.get<MeetingResponse>(`/program/meetings${qs({ unitId, date: prevDate })}`),
+    enabled: !!unitId && !!date,
+    refetchOnWindowFocus: false,
+  });
+  const carried: Carried[] = (prevQ.data?.program?.items ?? []).flatMap((i) => {
+    const r = endOf(i.time, i.durationMin);
+    if (!r || r.days < 1 || !i.time) return [];
+    return [{ title: i.title?.trim() || i.sheet?.name || 'Momento', from: i.time.slice(0, 5), fromDate: prevDate, end: r.days === 1 ? r.end : null, who: meetingResponsibleLabel(i), color: i.color ?? null }];
   });
   const dates = useQuery({ queryKey: ['program-meeting-dates', unitId], queryFn: () => api.get<string[]>(`/program/meetings/dates${qs({ unitId })}`), enabled: !!unitId });
   const sheets = useQuery({ queryKey: ['program-sheets', unitId, '', ''], queryFn: () => api.get<SheetSummary[]>(`/program/sheets${qs({ unitId })}`), enabled: !!unitId });
@@ -313,42 +366,34 @@ export function MeetingPage() {
     setDirty(true);
   };
   /**
-   * Cambiar la hora de un momento ajusta las duraciones para que nada se pise: este dura hasta que empieza el
-   * siguiente, y el anterior, hasta que empieza este.
+   * Cambiar la hora de inicio corre el momento entero (dura lo mismo, termina más tarde o más temprano). Los demás no
+   * se tocan: si se pisan, se avisa abajo. Si todavía no tenía hora de fin, dura hasta que empieza el siguiente.
    */
   const changeTime = (key: number, time: string) => {
     setRows((rs) => {
       const i = rs.findIndex((r) => r.key === key);
       if (i < 0) return rs;
-      // Si con la hora nueva el momento va a cambiar de lugar, no se tocan las duraciones de sus vecinos de ahora
-      const before = rs[i - 1];
-      const after = rs[i + 1];
-      const stays =
-        isTime(time) && (!before || !isTime(before.time) || dayMinute(before.time) <= dayMinute(time)) && (!after || !isTime(after.time) || dayMinute(time) <= dayMinute(after.time));
-      if (!stays) return rs.map((r, j) => (j === i ? { ...r, time } : r));
-      return rs.map((r, j) => {
-        if (j === i) {
-          const next = rs[i + 1];
-          const d = next ? minutesBetween(time, next.time) : null;
-          return { ...r, time, ...(d ? { durationMin: String(d) } : {}) };
-        }
-        if (j === i - 1) {
-          const d = minutesBetween(r.time, time);
-          return d ? { ...r, durationMin: String(d) } : r;
-        }
-        return r;
-      });
+      const r = rs[i];
+      const next = rs[i + 1];
+      const fill = isTime(time) && r.durationMin === '' && next ? minutesBetween(time, next.time) : null;
+      return rs.map((x, j) => (j === i ? { ...x, time, ...(fill ? { durationMin: String(fill) } : {}) } : x));
     });
     setDirty(true);
   };
-  /** Y al revés: cambiar los minutos de un momento corre la hora del siguiente para que empiece cuando este termina. */
+  /**
+   * Cambiar la hora de fin: si el siguiente empezaba justo cuando este terminaba (iban pegados), se corre con él para
+   * seguir pegado. Si había un hueco entre los dos, no se toca.
+   */
   const changeDuration = (key: number, durationMin: string) => {
     setRows((rs) => {
       const i = rs.findIndex((r) => r.key === key);
       if (i < 0) return rs;
       const n = Number(durationMin);
       const start = rs[i].time;
-      const shift = /^\d{2}:\d{2}$/.test(start) && durationMin !== '' && Number.isFinite(n) && n > 0 && n <= 600;
+      const old = Number(rs[i].durationMin);
+      const next = rs[i + 1];
+      const glued = isTime(start) && old > 0 && old <= 600 && !!next && next.time === addMinutes(start, old);
+      const shift = glued && durationMin !== '' && Number.isFinite(n) && n > 0 && n <= 600;
       return rs.map((r, j) => (j === i ? { ...r, durationMin } : j === i + 1 && shift ? { ...r, time: addMinutes(start, n) } : r));
     });
     setDirty(true);
@@ -523,12 +568,14 @@ export function MeetingPage() {
     const sheet = r.activitySheetId ? sheetById.get(r.activitySheetId) : null;
     const n = Number(r.durationMin);
     const who = r.responsibleAdultId ? adultById.get(r.responsibleAdultId) : null;
+    const until = endOf(r.time, r.durationMin);
     return {
-      end: isTime(r.time) && n > 0 ? addMinutes(r.time, n) : '',
+      end: until ? until.end : '',
+      endDay: until?.days ? `del ${dayAfter(date, until.days)}` : '',
       name: r.title.trim() || sheet?.name || '',
       sheetExtra: sheet ? (r.title.trim() ? `${sheet.code} · ${sheet.name}` : sheet.code) : '',
       who: who ? `${who.firstName} ${who.lastName}` : r.responsibleText.trim(),
-      dur: n > 0 ? minutes(n) : '',
+      dur: n > 0 ? durationText(n) : '',
     };
   };
 
@@ -543,12 +590,16 @@ export function MeetingPage() {
     what: i.sheet ? `${i.sheet.name} (${i.sheet.code})` : i.title ?? '',
     extra: [i.sheet && i.title ? i.title : '', i.notes ?? '', i.materials ? 'Materiales: ' + i.materials : ''].filter(Boolean).join(' · '),
     who: meetingResponsibleLabel(i),
-    dur: minutes(i.durationMin),
+    dur: (() => {
+      const r = endOf(i.time, i.durationMin);
+      return `${durationText(i.durationMin)}${r?.days ? ` (hasta ${r.end} del ${dayAfter(date, r.days)})` : ''}`;
+    })(),
   }));
   const gridPrint = (gridDay?.items ?? [])
     .filter((g) => !(saved?.items ?? []).some((i) => sameMoment({ time: i.time, title: i.title ?? i.sheet?.name ?? null }, g)))
-    .map((g) => ({ time: g.time, what: g.title, extra: 'Grilla del Grupo', who: 'Todos', dur: minutes(g.durationMin) }));
-  const printRows = interleave(unitPrint, gridPrint, (r) => r.time).map((e) => (e.kind === 'r' ? e.r : e.g));
+    .map((g) => ({ time: g.time, what: g.title, extra: 'Grilla del Grupo', who: 'Todos', dur: durationText(g.durationMin) }));
+  const carriedPrint = carried.map((c) => ({ time: '', what: c.title, extra: `Sigue del ${dayAfter(c.fromDate, 0)} (desde las ${c.from})`, who: c.who, dur: c.end ? `hasta ${c.end}` : 'todo el día' }));
+  const printRows = [...carriedPrint, ...interleave(unitPrint, gridPrint, (r) => r.time).map((e) => (e.kind === 'r' ? e.r : e.g))];
   const readTable = (
     <table className="print-table">
       <thead>
@@ -746,7 +797,7 @@ export function MeetingPage() {
                 </span>
               </div>
             ) : null}
-            {!rows.length && !gridShown.length ? (
+            {!rows.length && !gridShown.length && !carried.length ? (
               <Empty icon={<CalendarDays />}>
                 {saved ? 'El programa quedó vacío.' : 'Todavía no hay programa para este día.'} Agregá el primer momento.
               </Empty>
@@ -758,6 +809,9 @@ export function MeetingPage() {
                   <span>Responsable</span>
                   <span>Duración</span>
                 </div>
+                {carried.map((c, k) => (
+                  <CarryLine key={`c-${k}`} c={c} />
+                ))}
                 {merged.map((m) => m.kind === 'g' ? <GridLine key={`g-${m.g.time}-${m.g.title}`} g={m.g} /> : ((r: Row, i: number) => {
                   const sheet = r.activitySheetId ? sheetById.get(r.activitySheetId) : null;
                   const open = openKey === r.key;
@@ -769,6 +823,7 @@ export function MeetingPage() {
                         <span className="ms-time">
                           {r.time || <span className="muted">Sin hora</span>}
                           {sum.end ? <span className="ms-end"> a {sum.end}</span> : null}
+                          {sum.endDay ? <span className="ms-endday">{sum.endDay}</span> : null}
                         </span>
                         <span className="ms-what">
                           <strong>{sum.name || <span className="muted">Momento sin nombre</span>}</strong>
@@ -783,7 +838,7 @@ export function MeetingPage() {
                       </button>
                       {open ? (
                     <div className="meeting-row">
-                      <Field label="Hora">
+                      <Field label="Desde">
                         <Input type="time" value={r.time} onChange={(e) => changeTime(r.key, e.target.value)} onBlur={resort} />
                       </Field>
                       <div className="what stack" style={{ gap: 6 }}>
@@ -878,8 +933,8 @@ export function MeetingPage() {
                           />
                         ) : null}
                       </Field>
-                      <Field label="Min.">
-                        <Input type="number" min={0} max={600} value={r.durationMin} invalid={!!overlaps.get(r.key)} onChange={(e) => changeDuration(r.key, e.target.value)} onBlur={resort} />
+                      <Field label="Hasta">
+                        <EndTime start={r.time} durationMin={r.durationMin} onChange={(v) => changeDuration(r.key, v)} date={date} multiDay />
                       </Field>
                       <div className="row-actions" style={{ paddingTop: 22 }}>
                         {/* El orden lo da la hora: las flechas quedan solo para un momento sin hora */}
@@ -941,7 +996,7 @@ export function MeetingPage() {
                   Crear una ficha nueva
                 </LinkButton>
               </span>
-              {total ? <span className="muted">Duración total: {minutes(total)}</span> : null}
+              {total ? <span className="muted">Duración total: {durationText(total)}</span> : null}
             </div>
             {dupOpen && unitId ? (
               <DuplicateMeetingDialog

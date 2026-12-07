@@ -223,12 +223,26 @@ export function AccessDialog({ user, presetAdultId, fixedAdult, onClose }: { use
 }
 
 // ---------------- Modal con el enlace ----------------
+/**
+ * El enlace con la dirección desde la que se está usando la app (la API lo arma con APP_URL, que puede quedar vieja):
+ * así lo que se copia y se manda por WhatsApp siempre abre.
+ */
+function hereUrl(url: string) {
+  try {
+    const u = new URL(url);
+    return `${window.location.origin}${u.pathname}${u.search}`;
+  } catch {
+    return url;
+  }
+}
+
 function LinkModal({ link, onClose }: { link: LinkInfo; onClose: () => void }) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
+  const url = hereUrl(link.url);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(link.url);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
       toast.ok('Enlace copiado');
     } catch {
@@ -254,7 +268,7 @@ function LinkModal({ link, onClose }: { link: LinkInfo; onClose: () => void }) {
         </div>
       )}
       <div className="row mt" style={{ flexWrap: 'nowrap' }}>
-        <Input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1 }} aria-label="Enlace" />
+        <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1 }} aria-label="Enlace" />
         <Button variant="secondary" onClick={() => void copy()}>
           <Copy /> {copied ? 'Copiado' : 'Copiar'}
         </Button>
