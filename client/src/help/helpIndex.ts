@@ -514,6 +514,16 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'auto-de-apoyo',
+    title: 'Auto de apoyo del Grupo',
+    description:
+      'Campamentos → «Auto de apoyo»: el vehículo de apoyo con su patente, marca y modelo. Lo carga Jefatura una vez y sale propuesto en cada Permiso de Acampe nuevo. Si un campamento usa otro, se cambia en su permiso; en uno ya empezado, «Usar este auto» lo trae.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['auto', 'vehículo', 'vehiculo', 'apoyo', 'patente', 'marca', 'modelo', 'permiso de acampe'],
+    show: can('camps', 'view'),
+  },
+  {
     id: 'duplicar-campamento',
     title: 'Duplicar un campamento',
     description:

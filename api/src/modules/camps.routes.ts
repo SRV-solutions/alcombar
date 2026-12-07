@@ -16,6 +16,7 @@ import {
   campDayMinute,
   campGridSchema,
   campModelDaySchema,
+  campSupportVehicleSchema,
   canGroupWide,
   DEFAULT_CAMP_MODEL_DAY,
   sameMoment,
@@ -68,7 +69,7 @@ import { currentContext } from '../lib/context';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { campProgram, gridOf } from '../lib/campProgram';
 import { unitForecast } from '../lib/unitBox';
-import { buildPermit, permitPdfData, permitToStore, savedSignatureOf, type PermitSignature } from '../lib/campPermit';
+import { buildPermit, permitPdfData, permitToStore, savedSignatureOf, supportVehicle, SUPPORT_VEHICLE_KEY, type PermitSignature } from '../lib/campPermit';
 import { ActivitySheet, MeetingItem, MeetingProgram } from '../models/program';
 import { campPermitPdf } from '../lib/campPermitPdf';
 import { campPlanPdf, type PlanDay, type PlanPdfData } from '../lib/campPlanPdf';
@@ -184,6 +185,28 @@ campsRouter.put(
     await AppSetting.upsert({ key: MODEL_DAY_KEY, value: { items }, updatedByUserId: req.user!.id } as never);
     await writeAudit({ action: 'update', entity: 'AppSetting', entityId: null, summary: `Día modelo de los campamentos: ${items.length} momentos` });
     res.json({ ...(await modelDay()), canEdit: true });
+  }),
+);
+
+// ===================================================================
+// Auto de apoyo del Grupo (lo carga Jefatura; sale propuesto en cada permiso de acampe nuevo)
+// ===================================================================
+campsRouter.get(
+  '/support-vehicle',
+  authorize('camps', 'view'),
+  ah(async (req, res) => {
+    res.json({ ...(await supportVehicle()), canEdit: canGroupWide(req.auth, 'camps', 'approve') });
+  }),
+);
+campsRouter.put(
+  '/support-vehicle',
+  ah(async (req, res) => {
+    if (!canGroupWide(req.auth, 'camps', 'approve')) throw forbidden('El auto de apoyo lo carga Jefatura de Grupo');
+    const data = parse(campSupportVehicleSchema, req.body);
+    await AppSetting.upsert({ key: SUPPORT_VEHICLE_KEY, value: data, updatedByUserId: req.user!.id } as never);
+    const what = [data.vehicleBrand, data.vehicleModel, data.vehiclePlate].filter(Boolean).join(' ') || 'sin datos';
+    await writeAudit({ action: 'update', entity: 'AppSetting', entityId: null, summary: `Auto de apoyo del Grupo: ${what}` });
+    res.json({ ...(await supportVehicle()), canEdit: true });
   }),
 );
 

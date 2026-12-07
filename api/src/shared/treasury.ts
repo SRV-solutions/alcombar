@@ -466,6 +466,16 @@ export const campModelDaySchema = z.object({ items: z.array(campModelItemSchema)
 export type CampModelItem = z.output<typeof campModelItemSchema>;
 export type CampModelDayInput = z.input<typeof campModelDaySchema>;
 
+/** El auto de apoyo del Grupo: lo carga Jefatura y sale propuesto en cada permiso de acampe nuevo (se puede cambiar en cada uno). */
+export const campSupportVehicleSchema = z.object({
+  vehicle: optStr(80),
+  vehiclePlate: optStr(20),
+  vehicleBrand: optStr(60),
+  vehicleModel: optStr(60),
+});
+export const CAMP_VEHICLE_KEYS = ['vehicle', 'vehiclePlate', 'vehicleBrand', 'vehicleModel'] as const;
+export type CampSupportVehicle = z.output<typeof campSupportVehicleSchema>;
+
 /** El día modelo de fábrica: el de los campamentos anuales de Tandil 2025 y Villa General Belgrano 2026. */
 export const DEFAULT_CAMP_MODEL_DAY: CampModelItem[] = [
   { time: '08:00', title: 'Diana', durationMin: 15, firstDay: false, lastDay: true, color: 'gris' },

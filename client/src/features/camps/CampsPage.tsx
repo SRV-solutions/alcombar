@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarClock, MapPin, Plus } from 'lucide-react';
+import { CalendarClock, Car, MapPin, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CAMP_STATUS_LABELS, CAMP_TYPE_LABELS, CAMP_TYPES, campNights, campSchema, defaultFieldChief, formatDate, hasProgramWoodBadge, type CampInput, type CampStatus } from '@shared';
@@ -12,6 +12,7 @@ import { adultName, useAdults, useUnits } from '../../lib/queries';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, Checkbox, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Select, Textarea, UnitBadge, type Tone } from '../../components/ui';
 import { ModelDayDialog } from './ModelDay';
+import { SupportVehicleDialog } from './SupportVehicle';
 import type { CampDetail, CampListItem, CampSiteRow } from './types';
 import '../accounting/accounting.css';
 import './camps.css';
@@ -29,6 +30,7 @@ export function CampsPage() {
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
   const [modelDay, setModelDay] = useState(false);
+  const [vehicle, setVehicle] = useState(false);
   const q = useQuery({ queryKey: ['camps', year, status], queryFn: () => api.get<CampListItem[]>(`/camps${qs({ year, status })}`) });
   const createUnits = unitsWith('camps', 'create');
   const canCreate = createUnits === 'all' || createUnits.length > 0;
@@ -42,6 +44,9 @@ export function CampsPage() {
           <>
             <Button variant="secondary" id="btn-model-day" onClick={() => setModelDay(true)} title="Los momentos que casi siempre están en un día de campamento">
               <CalendarClock /> Día modelo
+            </Button>
+            <Button variant="secondary" id="btn-support-vehicle" onClick={() => setVehicle(true)} title="El auto de apoyo que sale en los permisos de acampe">
+              <Car /> Auto de apoyo
             </Button>
             <LinkButton to="/campamentos/lugares" variant="secondary">
               <MapPin /> Lugares de acampe
@@ -127,6 +132,7 @@ export function CampsPage() {
       </Card>
       {creating ? <CampDialog onClose={() => setCreating(false)} onSaved={(id) => navigate(`/campamentos/${id}`)} /> : null}
       {modelDay ? <ModelDayDialog onClose={() => setModelDay(false)} /> : null}
+      {vehicle ? <SupportVehicleDialog onClose={() => setVehicle(false)} /> : null}
     </>
   );
 }

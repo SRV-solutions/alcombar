@@ -1,16 +1,43 @@
 /**
  * Datos del Permiso de Acampe de un campamento: lo que se guardó a mano más lo que la app ya sabe (Grupo, cantidades
  * por rama según los inscriptos, Jefe/a de Campo, fechas, primer y último horario del cronograma). Los datos del
- * lugar que todavía no se cargaron se proponen desde el último permiso hecho para el mismo lugar de acampe.
+ * lugar que todavía no se cargaron se proponen desde el último permiso hecho para el mismo lugar de acampe, y el
+ * vehículo de apoyo, desde el auto de apoyo que cargó Jefatura para todo el Grupo.
  */
 import { Op, QueryTypes } from 'sequelize';
-import { BRANCHES, CAMP_PERMIT_KEYS, CAMP_PERMIT_PLACE_KEYS, GROUP_INFO, hasProgramWoodBadge, type Branch, type CampPermitValues, type SignatureData } from '../shared';
+import {
+  BRANCHES,
+  CAMP_PERMIT_KEYS,
+  CAMP_PERMIT_PLACE_KEYS,
+  CAMP_VEHICLE_KEYS,
+  GROUP_INFO,
+  hasProgramWoodBadge,
+  type Branch,
+  type CampPermitValues,
+  type CampSupportVehicle,
+  type SignatureData,
+} from '../shared';
 import { sequelize } from '../db';
 import { sha256 } from './security';
 import type { AdultSignature } from '../models/authorizations';
-import { Adult, AdultCourse, Course, Member, Unit } from '../models';
+import { Adult, AdultCourse, Course, Member, Unit, User } from '../models';
 import { MeetingItem, MeetingProgram } from '../models/program';
-import { Camp, CampEnrollment, CampSite } from '../models/treasury';
+import { AppSetting, Camp, CampEnrollment, CampSite } from '../models/treasury';
+
+// ---------------- Auto de apoyo del Grupo ----------------
+export const SUPPORT_VEHICLE_KEY = 'camp_support_vehicle';
+const EMPTY_VEHICLE: CampSupportVehicle = { vehicle: null, vehiclePlate: null, vehicleBrand: null, vehicleModel: null };
+/** El auto de apoyo que cargó Jefatura (todo vacío si todavía no lo cargó nadie). */
+export async function supportVehicle() {
+  const row = await AppSetting.findByPk(SUPPORT_VEHICLE_KEY, { include: [{ model: User, as: 'updatedBy', attributes: ['id', 'name'] }] });
+  const v = (row?.value ?? {}) as Partial<CampSupportVehicle>;
+  return {
+    ...EMPTY_VEHICLE,
+    ...Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, v[k] || null])),
+    updatedAt: row ? (row as unknown as { updatedAt: Date }).updatedAt : null,
+    updatedBy: (row as unknown as { updatedBy?: { name: string } | null } | null)?.updatedBy?.name ?? null,
+  } as CampSupportVehicle & { updatedAt: Date | null; updatedBy: string | null };
+}
 import { campUnitIds } from './campProgram';
 import type { PermitPdfData } from './campPermitPdf';
 
@@ -82,7 +109,7 @@ export async function buildPermit(campId: string) {
 
   // ---- Lo que propone la app ----
   const chief = camp.responsible ?? null;
-  const [courses, edges, previous, enrollments] = await Promise.all([
+  const [courses, edges, previous, enrollments, vehicle] = await Promise.all([
     chief ? AdultCourse.findAll({ where: { adultId: chief.id }, include: [{ model: Course, as: 'course', attributes: ['name'] }] }) : [],
     scheduleEdges(camp),
     camp.campSiteId
@@ -93,6 +120,7 @@ export async function buildPermit(campId: string) {
       attributes: ['memberId', 'adultId'],
       include: [{ model: Member, as: 'member', attributes: ['id', 'unitId'], include: [{ model: Unit, as: 'unit', attributes: ['branch'] }] }],
     }),
+    supportVehicle(),
   ]);
   const loc = splitLocation(camp.site?.location);
   const con = splitContact(camp.site?.contact);
@@ -112,6 +140,8 @@ export async function buildPermit(campId: string) {
     chiefEmail: text(chief?.email),
     chiefPhone: text(chief?.phone),
     chiefLevel: trainingLevel(courses.map((c) => c.course?.name ?? '')),
+    // El auto de apoyo del Grupo
+    ...Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, text(vehicle[k])])),
   };
   // Los datos del lugar, del último permiso hecho ahí
   const prev = (previous?.permit ?? null) as Stored | null;

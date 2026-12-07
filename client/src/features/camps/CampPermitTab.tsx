@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Download, Save } from 'lucide-react';
-import { BRANCH_INFO, BRANCHES, campPermitSchema, type CampPermitInput, type SignatureData } from '@shared';
+import { Car, Download, Save } from 'lucide-react';
+import { BRANCH_INFO, BRANCHES, CAMP_VEHICLE_KEYS, campPermitSchema, type CampPermitInput, type SignatureData } from '@shared';
+import { useSupportVehicle, vehicleLine } from './SupportVehicle';
 import { api } from '../../lib/api';
 import { applyServerErrors } from '../../lib/forms';
 import { useToast } from '../../lib/toast';
@@ -38,7 +39,8 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
   const qc = useQueryClient();
   const key = ['camp-permit', c.id];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<CampPermit>(`/camps/${c.id}/permit`) });
-  const { register, handleSubmit, formState, setError, reset, watch } = useForm<CampPermitInput>({ resolver: zodResolver(campPermitSchema) });
+  const { register, handleSubmit, formState, setError, reset, watch, setValue } = useForm<CampPermitInput>({ resolver: zodResolver(campPermitSchema) });
+  const groupCar = useSupportVehicle();
   const [busy, setBusy] = useState('');
   useEffect(() => {
     if (q.data) reset(q.data.values as CampPermitInput);
@@ -50,6 +52,10 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
   const ro = !p.canEdit;
   const values = watch();
   const companions = Number(values.companions || 0) || 0;
+  // El auto de apoyo del Grupo, para traerlo si el permiso tiene otro o ninguno
+  const car = groupCar.data;
+  const carLine = car ? vehicleLine(car) : null;
+  const sameCar = !!car && CAMP_VEHICLE_KEYS.every((k) => String(values[k] ?? '').trim() === (car[k] ?? ''));
   const noOne = p.auto.beneficiaries + p.auto.leaders === 0;
   const missing = [
     ...(noOne ? ['inscriptos (las cantidades salen de «Inscripción y legajo»)'] : []),
@@ -209,6 +215,19 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
             {f('vehiclePlate', 'Patente')}
             {f('vehicleBrand', 'Marca')}
             {f('vehicleModel', 'Modelo')}
+            {carLine && !sameCar && !ro ? (
+              <div className="full row" style={{ gap: 8 }}>
+                <span className="muted">Auto de apoyo del Grupo: {carLine}</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  id="btn-permit-group-car"
+                  onClick={() => CAMP_VEHICLE_KEYS.forEach((k) => setValue(k, car?.[k] ?? '', { shouldDirty: true }))}
+                >
+                  <Car /> Usar este auto
+                </Button>
+              </div>
+            ) : null}
           </div>
         </Card>
 
