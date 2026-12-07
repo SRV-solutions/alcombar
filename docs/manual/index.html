@@ -37,7 +37,7 @@
       <li>Progresión personal<span>Catálogos por rama, tablero y seguimiento</span></li>
       <li>Comunidad Rover<span>Plan Personal, proyectos, mingas y Asamblea</span></li>
       <li>Tesorería<span>Contabilidad, cuotas, pagos y recibos</span></li>
-      <li>Campamentos y eventos<span>Inscripción, legajo, camión y rendición</span></li>
+      <li>Campamentos y eventos<span>Cronograma, legajo, camión y rendición</span></li>
       <li>Grupo<span>Sobre el Grupo, calendario, Consejo e inventario</span></li>
       <li>Ayuda, Luisito y reportes<span>Tutoriales, buscador y reportar problemas</span></li>
       <li>Cuidado de los datos<span>Privacidad y seguridad</span></li>
@@ -236,6 +236,7 @@
     <li>Si cambiás la <b>hora</b> o los <b>minutos</b> de un momento, el resto se acomoda solo, y avisa si dos momentos se pisan.</li>
     <li>Desde un momento se puede <b>crear su ficha</b>: al guardarla queda vinculada a ese momento.</li>
     <li>Si ese día hay un campamento, el programa es el cronograma de ese día, con flechas para pasar de día y «Traer el día modelo».</li>
+    <li>Cada momento puede llevar un <b>color</b>, como en la planilla del Grupo.</li>
   </ul>
   <figure class="shot"><img src="img/shot-sabado.jpg" alt="Programa del sábado de una unidad"><figcaption>El programa de un sábado, con sus momentos.</figcaption></figure>
   <h3>Ciclos de programa y referentes de rama</h3>
@@ -319,6 +320,12 @@
   </ul>
   <p>El campamento pasa por <b>Borrador → Aprobado → Realizado → Rendido</b>. <b>«Duplicar»</b> arma el próximo a partir de este. En el <b>campamento anual</b>, Jefatura arma la grilla común del Grupo y cada unidad arma el suyo dentro. En <b>«Lugares de acampe»</b> quedan los datos de cada lugar y cómo fue cada vez que se usó.</p>
   <figure class="shot narrow"><img src="img/shot-campamento.jpg" alt="Ficha de un campamento"><figcaption>Un campamento: inscriptos, legajos incompletos y cómo viene la plata.</figcaption></figure>
+  <h3>El cronograma en grilla</h3>
+  <p>En <b>Programa y cronograma</b>, la vista <b>«Grilla»</b> muestra el campamento como la planilla: un día al lado del otro, las horas hacia abajo, y cada momento ocupa lo que dura. Tocando un momento se cambia la ficha REME, el responsable, los materiales, las notas, el día o el color. Tocando un lugar vacío se agrega uno a esa hora. Con <b>«Lista»</b> se vuelve a la vista de siempre, y cada celular o compu recuerda la que elegiste.</p>
+  <p>En el campamento anual, lo que viene de la grilla del Grupo (diana, izado, comidas, arrío) aparece con un candado en el de cada unidad: la Jefatura lo cambia en la grilla del campamento del Grupo.</p>
+  <p><b>Colores:</b> cada momento puede llevar uno de los diez colores de la planilla, para distinguir de un vistazo las comidas, los juegos, las duchas o los fogones. Al cambiarle el color a uno, se pueden <b>pintar igual todos los que se llaman igual</b> en el campamento. Las comidas, el izado y el arrío, si no tienen color propio, toman el del <b>día modelo</b>, que define la Jefatura.</p>
+  <figure class="shot"><img src="img/shot-grilla.jpg" alt="Cronograma de un campamento en grilla, con colores"><figcaption>La grilla de un campamento, un día al lado del otro. Los momentos con candado vienen de la grilla del Grupo (datos de ejemplo).</figcaption></figure>
+  <figure class="shot narrow" style="width: 50%"><img src="img/shot-momento-color.jpg" alt="Un momento abierto para cambiarlo, con la paleta de colores"><figcaption>Un momento abierto. Al elegirle otro color, se pueden pintar igual todas las «Duchas» del campamento.</figcaption></figure>
   <h3>El camión</h3>
   <p>Sirve para saber que vuelve todo lo que sale del Grupo. En la pestaña <b>Camión</b> se arma la lista de lo que va (mesas, tablones, caballetes, garrafas, ollas…), con cuántas van y de quién son: del Grupo o de una unidad. Las cosas se escriben a mano, se eligen del inventario, se pegan de una planilla («20 tablones», «Caballetes x 8») o se copian de otro campamento. Con <b>«Imprimir»</b> sale la planilla en papel.</p>
   <p>Con esa lista se hacen cuatro controles:</p>
@@ -348,6 +355,8 @@
   <p>La historia del Grupo, sus jefes y jefas, y la Tribu. Lo lee cualquiera que entra a la app, y en cada sección todos pueden <b>sumar un aporte</b>: un dato, una anécdota, una corrección.</p>
   <h3>Calendario, sábados y servicio</h3>
   <p>Reuniones, Consejos de Grupo, eventos, campamentos, formación y feriados, por mes o como agenda. <b>«Sábados y servicio»</b> muestra qué rama está de servicio cada sábado. Si tu unidad no puede, con «Cambiar día» se reacomoda y les llega un aviso a las unidades que se mueven.</p>
+  <p>Con <b>«Por mes»</b> se ve todo el año como en la planilla: una fila por mes y una columna por sábado. Tocando un sábado se ve qué pasa ese día. La Jefatura lo edita ahí mismo y le puede poner un <b>color</b> para que se distinga de un vistazo: campamento, Consejo, receso, feriado largo.</p>
+  <figure class="shot narrow"><img src="img/shot-sabados-matriz.jpg" alt="Calendario de sábados por mes, con colores"><figcaption>Los sábados del año, por mes. Los colores de esta captura son de ejemplo.</figcaption></figure>
   <h3>Actas y Consejo de Grupo</h3>
   <ul>
     <li><b>Actas</b> numeradas por año: asistentes, orden del día y decisiones. Se aprueban y se imprimen con firmas.</li>
