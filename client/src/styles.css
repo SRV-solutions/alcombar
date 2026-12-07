@@ -263,6 +263,18 @@ code { background: var(--accent-soft); color: var(--text); padding: 1px 5px; bor
 .textarea { min-height: 80px; resize: vertical; }
 .input:focus, .select:focus, .textarea:focus { outline: 2px solid var(--focus); border-color: var(--link); }
 .input.invalid, .select.invalid, .textarea.invalid { border-color: var(--danger); }
+/* Fechas y horas en el iPhone: el control nativo centra la fecha, se aplasta cuando está vacío y puede
+   salirse del ancho. Así queda alineado y del mismo alto que los demás campos. */
+@supports (-webkit-touch-callout: none) {
+  .input[type='date'], .input[type='time'], .input[type='datetime-local'], .input[type='month'] {
+    -webkit-appearance: none; appearance: none; display: block;
+  }
+  .input::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.45em; }
+}
+/* En el celular, 16 px en los campos: con menos, el iPhone agranda la pantalla al tocarlos y queda corrida */
+@media (max-width: 700px) {
+  .input, .select, .textarea { font-size: 16px; }
+}
 .checkbox { display: inline-flex; align-items: center; gap: 8px; font-size: 0.93rem; cursor: pointer; }
 .checkbox input { width: 16px; height: 16px; accent-color: var(--primary); }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
