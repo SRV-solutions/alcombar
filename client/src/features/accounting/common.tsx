@@ -15,7 +15,8 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { applyServerErrors } from '../../lib/forms';
 import { useToast } from '../../lib/toast';
-import { Button, Field, Input, Modal, Select, UnitBadge } from '../../components/ui';
+import { Lock, Pencil, Trash2 } from 'lucide-react';
+import { Button, ConfirmButton, Field, Input, Loading, Modal, Select, UnitBadge } from '../../components/ui';
 import type { AccountRow, CategoryRow, MovementRow, UnitLite } from './types';
 import './accounting.css';
 
@@ -166,6 +167,15 @@ export function MovementDialog({
   });
 
   const cats = (categories.data ?? []).filter((c) => c.kind === kind && (c.active || c.id === movement?.categoryId));
+  // Las listas tienen que estar antes de dibujar el formulario: si no, al editar la cuenta y la categoría
+  // aparecen sin elegir (pasaba al abrirlo desde un campamento o un evento, donde todavía no se habían pedido)
+  if (!accounts.data || !categories.data) {
+    return (
+      <Modal title={movement ? 'Editar movimiento' : `Registrar ${kind === 'ingreso' ? 'ingreso' : 'gasto'}`} onClose={onClose}>
+        <Loading />
+      </Modal>
+    );
+  }
   return (
     <Modal
       title={movement ? 'Editar movimiento' : `Registrar ${kind === 'ingreso' ? 'ingreso' : 'gasto'}`}
@@ -260,9 +270,22 @@ export function MovementDialog({
   );
 }
 
-/** Tabla de movimientos (simple) para eventos y campamentos. */
-export function MovementsMini({ rows }: { rows: MovementRow[] }) {
+/**
+ * Tabla de movimientos (simple) para eventos y campamentos. Con `editLink`, los que se cargaron a mano
+ * se corrigen o se borran desde acá (los pagos, las transferencias, los anulados y los de meses cerrados, no).
+ */
+export function MovementsMini({ rows, editLink }: { rows: MovementRow[]; editLink?: { label: string } }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const refresh = useRefreshTreasury();
+  const [editing, setEditing] = useState<MovementRow | null>(null);
   if (!rows.length) return <p className="muted">Todavía no hay movimientos vinculados.</p>;
+  const loose = (m: MovementRow) => !!editLink && !m.voided && !m.reversesId && !m.paymentId && !m.transferGroup;
+  const owner = (m: MovementRow) => m.account?.unitId ?? null;
+  const canEdit = (m: MovementRow) => loose(m) && !m.closed && can('accounting', 'edit', owner(m));
+  const canDelete = (m: MovementRow) => loose(m) && !m.closed && can('accounting', 'delete', owner(m));
+  const closedLock = (m: MovementRow) => loose(m) && m.closed && can('accounting', 'edit', owner(m));
+  const actions = rows.some((m) => canEdit(m) || canDelete(m) || closedLock(m));
   return (
     <div className="table-wrap">
       <table className="table">
@@ -273,6 +296,7 @@ export function MovementsMini({ rows }: { rows: MovementRow[] }) {
             <th>Categoría</th>
             <th>Cuenta</th>
             <th className="num">Monto</th>
+            {actions ? <th className="no-print" /> : null}
           </tr>
         </thead>
         <tbody>
@@ -280,7 +304,14 @@ export function MovementsMini({ rows }: { rows: MovementRow[] }) {
             <tr key={m.id} className={m.voided ? 'voided' : ''}>
               <td className="nowrap">{m.date.split('-').reverse().join('/')}</td>
               <td className="desc">
-                {m.description ?? '—'}
+                {/* En el celular la tabla se corre de costado y el lápiz queda afuera: la descripción también abre la edición */}
+                {canEdit(m) ? (
+                  <button type="button" className="link-btn" onClick={() => setEditing(m)}>
+                    {m.description || 'Sin descripción'}
+                  </button>
+                ) : (
+                  m.description ?? '—'
+                )}
                 {m.campRubro ? <span className="muted"> · {CAMP_RUBRO_LABELS[m.campRubro as keyof typeof CAMP_RUBRO_LABELS] ?? m.campRubro}</span> : null}
               </td>
               <td>{m.category?.name ?? '—'}</td>
@@ -288,10 +319,45 @@ export function MovementsMini({ rows }: { rows: MovementRow[] }) {
               <td className="num">
                 <Money value={m.amount} kind={m.kind} />
               </td>
+              {actions ? (
+                <td className="num nowrap no-print">
+                  {canEdit(m) ? (
+                    <Button variant="ghost" size="sm" aria-label="Editar" title="Editar" onClick={() => setEditing(m)}>
+                      <Pencil />
+                    </Button>
+                  ) : null}
+                  {canDelete(m) ? (
+                    <ConfirmButton
+                      variant="ghost"
+                      size="sm"
+                      title="Eliminar movimiento"
+                      message={`¿Eliminar «${m.description || 'sin descripción'}» por ${formatMoney(m.amount)}? Se borra también de Contabilidad.`}
+                      confirmLabel="Eliminar"
+                      onConfirm={async () => {
+                        try {
+                          await api.del(`/accounting/movements/${m.id}`);
+                          toast.ok('Movimiento eliminado');
+                          await refresh();
+                        } catch (err) {
+                          toast.error(err);
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                    </ConfirmButton>
+                  ) : null}
+                  {closedLock(m) ? (
+                    <span className="muted" title="El mes está cerrado: se corrige anulándolo desde Contabilidad">
+                      <Lock size={14} aria-label="Mes cerrado" />
+                    </span>
+                  ) : null}
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
       </table>
+      {editing ? <MovementDialog movement={editing} lockLink={editLink} onClose={() => setEditing(null)} /> : null}
     </div>
   );
 }

@@ -3,7 +3,7 @@
  * Lo real sale de los movimientos de contabilidad vinculados al evento.
  */
 import { Router } from 'express';
-import { accountIdsFor } from '../lib/accountAccess';
+import { accountIdsFor, withClosedMonth } from '../lib/accountAccess';
 import { Op, QueryTypes } from 'sequelize';
 import { eventBudgetLineSchema, eventSchema, eventTaskSchema, renderSchema, round2 } from '../shared';
 import { sequelize } from '../db';
@@ -100,15 +100,17 @@ eventsRouter.get(
     // Solo los movimientos de las cuentas que puede ver (todas, o las de su unidad)
     const visible = await accountIdsFor(req.auth, 'view');
     const movements = can(req.auth, 'accounting', 'view')
-      ? await Movement.findAll({
-          where: { eventId: e.id, ...(visible ? { accountId: visible } : {}) },
-          include: [
-            { model: Account, as: 'account', attributes: ['id', 'name'] },
-            { model: Category, as: 'category', attributes: ['id', 'name'] },
-            { model: User, as: 'createdBy', attributes: ['id', 'name'] },
-          ],
-          order: [['date', 'ASC'], ['createdAt', 'ASC']],
-        })
+      ? await withClosedMonth(
+          await Movement.findAll({
+            where: { eventId: e.id, ...(visible ? { accountId: visible } : {}) },
+            include: [
+              { model: Account, as: 'account', attributes: ['id', 'name', 'unitId'] },
+              { model: Category, as: 'category', attributes: ['id', 'name'] },
+              { model: User, as: 'createdBy', attributes: ['id', 'name'] },
+            ],
+            order: [['date', 'ASC'], ['createdAt', 'ASC']],
+          }),
+        )
       : [];
     const r = (await realTotals([e.id]))(e.id);
     const lines = e.budgetLines ?? [];

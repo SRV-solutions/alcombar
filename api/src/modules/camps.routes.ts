@@ -5,7 +5,7 @@
  * Permisos por la unidad organizadora (sin unidad = del Grupo: solo permisos de todo el Grupo).
  */
 import { Router, type Request, type Response } from 'express';
-import { accountIdsFor } from '../lib/accountAccess';
+import { accountIdsFor, withClosedMonth } from '../lib/accountAccess';
 import { Op, QueryTypes, type Transaction as SqlTx } from 'sequelize';
 import {
   BRANCH_INFO,
@@ -559,14 +559,16 @@ campsRouter.get(
     // Solo los movimientos de las cuentas que puede ver (todas, o las de su unidad)
     const visible = await accountIdsFor(req.auth, 'view');
     const movements = can(req.auth, 'accounting', 'view')
-      ? await Movement.findAll({
-          where: { campId: camp.id, ...(visible ? { accountId: visible } : {}) },
-          include: [
-            { model: Account, as: 'account', attributes: ['id', 'name'] },
-            { model: Category, as: 'category', attributes: ['id', 'name'] },
-          ],
-          order: [['date', 'ASC'], ['createdAt', 'ASC']],
-        })
+      ? await withClosedMonth(
+          await Movement.findAll({
+            where: { campId: camp.id, ...(visible ? { accountId: visible } : {}) },
+            include: [
+              { model: Account, as: 'account', attributes: ['id', 'name', 'unitId'] },
+              { model: Category, as: 'category', attributes: ['id', 'name'] },
+            ],
+            order: [['date', 'ASC'], ['createdAt', 'ASC']],
+          }),
+        )
       : [];
     const u = camp.ownerUnitId;
     const program = await campProgram(req.auth, camp);

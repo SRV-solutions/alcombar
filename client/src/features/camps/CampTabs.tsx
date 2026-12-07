@@ -137,7 +137,7 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         }
       >
         {c.movements.length || c.canRecord ? (
-          <MovementsMini rows={c.movements} />
+          <MovementsMini rows={c.movements} editLink={c.status !== 'rendido' ? { label: `Vinculado al campamento «${c.name}»` } : undefined} />
         ) : (
           <p className="muted" style={{ margin: 0 }}>
             Los gastos los carga Tesorería en Contabilidad vinculándolos a este campamento (con su rubro).

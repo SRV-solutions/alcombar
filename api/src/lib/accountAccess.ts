@@ -6,7 +6,7 @@
  */
 import type { Request } from 'express';
 import { can, unitsWith, type Action, type PermissionSubject } from '../shared';
-import { Account } from '../models/treasury';
+import { Account, PeriodClose, type Movement } from '../models/treasury';
 import { badRequest, forbidden } from './errors';
 
 type Auth = PermissionSubject | null | undefined;
@@ -18,6 +18,13 @@ export function assertAccount(auth: Auth, action: Action, account: { unitId: str
   if (!canAccount(auth, action, account)) {
     throw forbidden(account.unitId ? 'Esa cuenta es de otra unidad' : 'Las cuentas del Grupo las manejan Tesorería y Secretaría');
   }
+}
+
+/** Movimientos con `closed`: si su mes ya se cerró, no se editan ni se borran (se anulan desde Contabilidad). */
+export async function withClosedMonth(rows: Movement[]) {
+  if (!rows.length) return [];
+  const closed = new Set((await PeriodClose.findAll({ attributes: ['year', 'month'] })).map((c) => `${c.year}-${c.month}`));
+  return rows.map((m) => ({ ...m.toJSON(), closed: closed.has(`${Number(m.date.slice(0, 4))}-${Number(m.date.slice(5, 7))}`) }));
 }
 
 /** Ids de las cuentas con las que puede hacer la acción; null = todas. */

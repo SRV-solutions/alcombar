@@ -450,7 +450,7 @@ function MovementsTab({ ev }: { ev: EventDetail }) {
         </div>
       ) : null}
       <Card title="Movimientos vinculados">
-        <MovementsMini rows={ev.movements} />
+        <MovementsMini rows={ev.movements} editLink={ev.status !== 'rendido' ? { label: `Vinculado al evento «${ev.name}»` } : undefined} />
       </Card>
       {dialog ? <MovementDialog defaults={{ kind: dialog, eventId: ev.id }} lockLink={{ label: `Vinculado al evento «${ev.name}»` }} onClose={() => setDialog(null)} /> : null}
     </div>
