@@ -212,3 +212,22 @@ export function shortList(names: string[], max = 4) {
   if (names.length <= max) return names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : (names[0] ?? '');
   return `${names.slice(0, max).join(', ')} y ${names.length - max} más`;
 }
+
+/**
+ * Aviso solo en la campanita, sin mail, que no se repite: si la persona ya tiene uno sin leer con el mismo título y
+ * el mismo enlace de las últimas `hours` horas, se actualiza ese en vez de sumar otro (ej.: Jefatura guarda la grilla
+ * común varias veces seguidas). No lanza.
+ */
+export async function notifyInApp(userIds: string[], n: { kind: NotifyInput['kind']; title: string; body: string; link: string }, hours = 6) {
+  try {
+    const title = n.title.slice(0, 200);
+    const since = new Date(Date.now() - hours * 3600_000);
+    for (const userId of [...new Set(userIds)]) {
+      const prev = await Notification.findOne({ where: { userId, title, link: n.link, readAt: null, createdAt: { [Op.gte]: since } } });
+      if (prev) await prev.update({ body: n.body });
+      else await Notification.create({ userId, kind: n.kind, title, body: n.body, link: n.link, readAt: null });
+    }
+  } catch (e) {
+    console.error('[avisos] en la app:', (e as Error).message);
+  }
+}

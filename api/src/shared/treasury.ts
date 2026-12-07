@@ -413,10 +413,17 @@ export const campPermitSchema = z.object({
   zoneDirectorEmail: optStr(120),
   /** Fecha y medio por el que se le avisó: «Mail enviado el 25/7/26». */
   zoneDirectorContact: optStr(160),
+  /**
+   * Los otros vehículos de apoyo, si va más de uno. El primero va en los casilleros de la planilla; los demás, en
+   * una hoja anexa (la planilla de Scouts de Argentina tiene lugar para uno solo).
+   */
+  moreVehicles: z.array(z.lazy(() => campSupportVehicleSchema)).max(7, 'Hasta 8 vehículos de apoyo').default([]),
 });
 export type CampPermitInput = z.input<typeof campPermitSchema>;
 export type CampPermitValues = z.output<typeof campPermitSchema>;
-export const CAMP_PERMIT_KEYS = Object.keys(campPermitSchema.shape) as (keyof CampPermitValues)[];
+/** Los datos de texto del permiso (todos menos la lista de los otros vehículos). */
+export type CampPermitTextKey = Exclude<keyof CampPermitValues, 'moreVehicles'>;
+export const CAMP_PERMIT_KEYS = Object.keys(campPermitSchema.shape).filter((k) => k !== 'moreVehicles') as CampPermitTextKey[];
 /** Los datos que son del lugar (se proponen desde el último permiso hecho para el mismo lugar de acampe). */
 export const CAMP_PERMIT_PLACE_KEYS = [
   'placeLocality',
@@ -466,7 +473,14 @@ export const campModelDaySchema = z.object({ items: z.array(campModelItemSchema)
 export type CampModelItem = z.output<typeof campModelItemSchema>;
 export type CampModelDayInput = z.input<typeof campModelDaySchema>;
 
-/** El auto de apoyo del Grupo: lo carga Jefatura y sale propuesto en cada permiso de acampe nuevo (se puede cambiar en cada uno). */
+/** Lo que aprendimos en un campamento: algo que salió bien o algo para mejorar la próxima. */
+export const campFeedbackSchema = z.object({
+  kind: z.enum(['bien', 'mejorar']),
+  text: reqStr(1000),
+});
+export type CampFeedbackInput = z.input<typeof campFeedbackSchema>;
+
+/** Un vehículo de apoyo, con los datos que pide el Permiso de Acampe. */
 export const campSupportVehicleSchema = z.object({
   vehicle: optStr(80),
   vehiclePlate: optStr(20),
@@ -475,6 +489,16 @@ export const campSupportVehicleSchema = z.object({
 });
 export const CAMP_VEHICLE_KEYS = ['vehicle', 'vehiclePlate', 'vehicleBrand', 'vehicleModel'] as const;
 export type CampSupportVehicle = z.output<typeof campSupportVehicleSchema>;
+/** Si un vehículo tiene algún dato cargado. */
+export const hasVehicleData = (v: Partial<Record<(typeof CAMP_VEHICLE_KEYS)[number], string | null | undefined>>) => CAMP_VEHICLE_KEYS.some((k) => !!(v[k] ?? '').toString().trim());
+/**
+ * Los autos de apoyo del Grupo: los carga Jefatura; los marcados «propuesto» salen solos en cada Permiso de Acampe
+ * nuevo (en cada permiso se pueden sacar, cambiar o sumar otros).
+ */
+export const campSupportCarsSchema = z.object({
+  cars: z.array(campSupportVehicleSchema.extend({ proposed: z.boolean().default(true) })).max(8, 'Hasta 8 autos de apoyo'),
+});
+export type CampSupportCar = z.output<typeof campSupportCarsSchema>['cars'][number];
 
 /** El día modelo de fábrica: el de los campamentos anuales de Tandil 2025 y Villa General Belgrano 2026. */
 export const DEFAULT_CAMP_MODEL_DAY: CampModelItem[] = [

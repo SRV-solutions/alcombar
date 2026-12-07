@@ -1,8 +1,8 @@
 /**
  * Datos del Permiso de Acampe de un campamento: lo que se guardó a mano más lo que la app ya sabe (Grupo, cantidades
  * por rama según los inscriptos, Jefe/a de Campo, fechas, primer y último horario del cronograma). Los datos del
- * lugar que todavía no se cargaron se proponen desde el último permiso hecho para el mismo lugar de acampe, y el
- * vehículo de apoyo, desde el auto de apoyo que cargó Jefatura para todo el Grupo.
+ * lugar que todavía no se cargaron se proponen desde el último permiso hecho para el mismo lugar de acampe, y los
+ * vehículos de apoyo, desde los autos de apoyo que cargó Jefatura para todo el Grupo.
  */
 import { Op, QueryTypes } from 'sequelize';
 import {
@@ -10,10 +10,14 @@ import {
   CAMP_PERMIT_KEYS,
   CAMP_PERMIT_PLACE_KEYS,
   CAMP_VEHICLE_KEYS,
+  formatDate,
   GROUP_INFO,
   hasProgramWoodBadge,
+  hasVehicleData,
   type Branch,
+  type CampPermitTextKey,
   type CampPermitValues,
+  type CampSupportCar,
   type CampSupportVehicle,
   type SignatureData,
 } from '../shared';
@@ -24,25 +28,33 @@ import { Adult, AdultCourse, Course, Member, Unit, User } from '../models';
 import { MeetingItem, MeetingProgram } from '../models/program';
 import { AppSetting, Camp, CampEnrollment, CampSite } from '../models/treasury';
 
-// ---------------- Auto de apoyo del Grupo ----------------
+// ---------------- Autos de apoyo del Grupo ----------------
 export const SUPPORT_VEHICLE_KEY = 'camp_support_vehicle';
-const EMPTY_VEHICLE: CampSupportVehicle = { vehicle: null, vehiclePlate: null, vehicleBrand: null, vehicleModel: null };
-/** El auto de apoyo que cargó Jefatura (todo vacío si todavía no lo cargó nadie). */
-export async function supportVehicle() {
+const onlyVehicle = (v: Partial<Record<string, unknown>>): CampSupportVehicle =>
+  Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, typeof v[k] === 'string' && (v[k] as string).trim() ? (v[k] as string).trim() : null])) as CampSupportVehicle;
+/**
+ * Los autos de apoyo que cargó Jefatura (ninguno si todavía no cargó nada). Antes era uno solo ({vehicle, …}):
+ * si quedó guardado así, se lee como una lista de uno.
+ */
+export async function supportVehicles() {
   const row = await AppSetting.findByPk(SUPPORT_VEHICLE_KEY, { include: [{ model: User, as: 'updatedBy', attributes: ['id', 'name'] }] });
-  const v = (row?.value ?? {}) as Partial<CampSupportVehicle>;
+  const raw = (row?.value ?? {}) as { cars?: Partial<CampSupportCar>[] } & Partial<CampSupportVehicle>;
+  const list: CampSupportCar[] = Array.isArray(raw.cars)
+    ? raw.cars.map((c) => ({ ...onlyVehicle(c), proposed: c.proposed !== false }))
+    : hasVehicleData(raw)
+      ? [{ ...onlyVehicle(raw), proposed: true }]
+      : [];
   return {
-    ...EMPTY_VEHICLE,
-    ...Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, v[k] || null])),
+    cars: list.filter(hasVehicleData),
     updatedAt: row ? (row as unknown as { updatedAt: Date }).updatedAt : null,
     updatedBy: (row as unknown as { updatedBy?: { name: string } | null } | null)?.updatedBy?.name ?? null,
-  } as CampSupportVehicle & { updatedAt: Date | null; updatedBy: string | null };
+  };
 }
 import { campUnitIds } from './campProgram';
 import type { PermitPdfData } from './campPermitPdf';
 
-type Key = keyof CampPermitValues;
-export type PermitForm = Record<Key, string>;
+type Key = CampPermitTextKey;
+export type PermitForm = Record<Key, string> & { moreVehicles: CampSupportVehicle[] };
 /** Con qué datos del campamento se guardó: si después cambian, lo que dependía de ellos se vuelve a proponer. */
 interface Basis {
   chiefAdultId: string | null;
@@ -50,7 +62,7 @@ interface Basis {
   endDate: string;
   campSiteId: string | null;
 }
-type Stored = Partial<Record<Key, string | number | null>> & { basis?: Basis };
+type Stored = Partial<Record<Key, string | number | null>> & { moreVehicles?: Partial<CampSupportVehicle>[]; basis?: Basis };
 
 const CHIEF_KEYS: Key[] = ['chiefEmail', 'chiefPhone', 'chiefLevel'];
 const DATE_KEYS: Key[] = ['departureDate', 'arrivalDate'];
@@ -109,7 +121,7 @@ export async function buildPermit(campId: string) {
 
   // ---- Lo que propone la app ----
   const chief = camp.responsible ?? null;
-  const [courses, edges, previous, enrollments, vehicle] = await Promise.all([
+  const [courses, edges, previous, enrollments, groupCars] = await Promise.all([
     chief ? AdultCourse.findAll({ where: { adultId: chief.id }, include: [{ model: Course, as: 'course', attributes: ['name'] }] }) : [],
     scheduleEdges(camp),
     camp.campSiteId
@@ -120,11 +132,13 @@ export async function buildPermit(campId: string) {
       attributes: ['memberId', 'adultId'],
       include: [{ model: Member, as: 'member', attributes: ['id', 'unitId'], include: [{ model: Unit, as: 'unit', attributes: ['branch'] }] }],
     }),
-    supportVehicle(),
+    supportVehicles(),
   ]);
+  // Los autos de apoyo del Grupo marcados para proponer: el primero va en los casilleros, los demás en el anexo
+  const [firstCar, ...otherCars] = groupCars.cars.filter((c) => c.proposed).map(onlyVehicle);
   const loc = splitLocation(camp.site?.location);
   const con = splitContact(camp.site?.contact);
-  const proposed: Partial<PermitForm> = {
+  const proposed: Partial<Record<Key, string>> = {
     transportCompany: text(camp.transportCompany),
     transportPhone: text(camp.transportContact),
     placeLocality: loc.locality,
@@ -140,8 +154,8 @@ export async function buildPermit(campId: string) {
     chiefEmail: text(chief?.email),
     chiefPhone: text(chief?.phone),
     chiefLevel: trainingLevel(courses.map((c) => c.course?.name ?? '')),
-    // El auto de apoyo del Grupo
-    ...Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, text(vehicle[k])])),
+    // El primer auto de apoyo del Grupo
+    ...Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, text(firstCar?.[k])])),
   };
   // Los datos del lugar, del último permiso hecho ahí
   const prev = (previous?.permit ?? null) as Stored | null;
@@ -162,8 +176,10 @@ export async function buildPermit(campId: string) {
     if (basis.startDate !== camp.startDate || basis.endDate !== camp.endDate) DATE_KEYS.forEach((k) => stale.add(k));
     if (basis.campSiteId !== (camp.campSiteId ?? null)) CAMP_PERMIT_PLACE_KEYS.forEach((k) => stale.add(k));
   }
-  const values = {} as PermitForm;
+  const values = { moreVehicles: [] } as unknown as PermitForm;
   for (const k of CAMP_PERMIT_KEYS) values[k] = stored && k in stored && !stale.has(k) ? text(stored[k]) : (proposed[k] ?? '');
+  // Los otros vehículos: los guardados; en un permiso nuevo, los demás autos del Grupo
+  values.moreVehicles = stored ? (stored.moreVehicles ?? []).map(onlyVehicle).filter(hasVehicleData) : otherCars;
 
   // ---- Contingente: sale de los inscriptos ----
   const branches = Object.fromEntries(BRANCHES.map((b) => [b, 0])) as Record<Branch, number>;
@@ -218,8 +234,22 @@ export interface PermitSignature {
 }
 
 /** Código de verificación de lo que dice el permiso (sin la firma). */
+// Los otros vehículos entran al código solo si hay: así las firmas de antes siguen valiendo
 export const permitHash = (d: PermitPdfData) =>
-  sha256(JSON.stringify([d.group, d.branches, d.blankCounts, d.beneficiaries, d.companions, d.leaders, d.chiefName, d.chiefDni, CAMP_PERMIT_KEYS.map((k) => d.v[k] ?? '')]));
+  sha256(
+    JSON.stringify([
+      d.group,
+      d.branches,
+      d.blankCounts,
+      d.beneficiaries,
+      d.companions,
+      d.leaders,
+      d.chiefName,
+      d.chiefDni,
+      CAMP_PERMIT_KEYS.map((k) => d.v[k] ?? ''),
+      ...(d.moreVehicles?.length ? [d.moreVehicles.map((c) => CAMP_VEHICLE_KEYS.map((k) => c[k] ?? ''))] : []),
+    ]),
+  );
 
 /** La última firma que esa persona ya hizo en la app: un aval, una firma de testigo o un permiso anterior. */
 export async function savedSignatureOf(adultId: string): Promise<{ signature: SignatureData; signedAt: string } | null> {
@@ -244,6 +274,7 @@ export async function savedSignatureOf(adultId: string): Promise<{ signature: Si
 export function permitToStore(camp: Camp, data: CampPermitValues): Stored {
   return {
     ...data,
+    moreVehicles: (data.moreVehicles ?? []).filter(hasVehicleData),
     basis: { chiefAdultId: camp.responsibleAdultId ?? null, startDate: camp.startDate, endDate: camp.endDate, campSiteId: camp.campSiteId ?? null },
   };
 }
@@ -259,7 +290,8 @@ function pdfData(values: PermitForm, auto: Auto): PermitPdfData {
     blankCounts: auto.beneficiaries + auto.leaders === 0,
     chiefName: auto.chief?.name ?? '',
     chiefDni: auto.chief?.dni ?? '',
-    v: values,
+    v: Object.fromEntries(CAMP_PERMIT_KEYS.map((k) => [k, values[k]])),
+    moreVehicles: values.moreVehicles,
   };
 }
 
@@ -267,6 +299,7 @@ export function permitPdfData(p: NonNullable<Awaited<ReturnType<typeof buildPerm
   const s = p.signature?.valid ? p.signature : null;
   return {
     ...pdfData(p.values, p.auto),
+    campLine: `${p.camp.name}, del ${formatDate(p.camp.startDate)} al ${formatDate(p.camp.endDate)}`,
     signature: s?.signature ?? null,
     proof: s ? { camp: p.camp.name, name: s.name, dni: s.dni, signedAt: s.signedAt, onDeviceOf: s.onDeviceOf, reused: s.reused, hash: s.hash } : null,
   };

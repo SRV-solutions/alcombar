@@ -1,56 +1,66 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { campSupportVehicleSchema, formatDate, type CampSupportVehicle } from '@shared';
+import { Plus, Trash2 } from 'lucide-react';
+import { campSupportCarsSchema, formatDate, type CampSupportCar } from '@shared';
 import { api } from '../../lib/api';
 import { applyServerErrors } from '../../lib/forms';
 import { useToast } from '../../lib/toast';
 import { Button, ErrorBox, Field, Input, Loading, Modal } from '../../components/ui';
 
-export type SupportVehicle = CampSupportVehicle & { updatedAt: string | null; updatedBy: string | null; canEdit: boolean };
-type Form = { vehicle: string; vehiclePlate: string; vehicleBrand: string; vehicleModel: string };
+export type SupportVehicles = { cars: CampSupportCar[]; updatedAt: string | null; updatedBy: string | null; canEdit: boolean };
+type Car = { vehicle: string; vehiclePlate: string; vehicleBrand: string; vehicleModel: string; proposed: boolean };
+type Form = { cars: Car[] };
+const EMPTY: Car = { vehicle: '', vehiclePlate: '', vehicleBrand: '', vehicleModel: '', proposed: true };
 
 export const useSupportVehicle = (enabled = true) =>
-  useQuery({ queryKey: ['camp-support-vehicle'], queryFn: () => api.get<SupportVehicle>('/camps/support-vehicle'), staleTime: 60_000, enabled });
+  useQuery({ queryKey: ['camp-support-vehicle'], queryFn: () => api.get<SupportVehicles>('/camps/support-vehicle'), staleTime: 60_000, enabled });
 
 /** «Vehículo propio · Marca Modelo · AA 000 AA» en una línea, o null si no está cargado. */
-export function vehicleLine(v: Partial<Record<keyof Form, string | null | undefined>>) {
+export function vehicleLine(v: Partial<Record<'vehicle' | 'vehiclePlate' | 'vehicleBrand' | 'vehicleModel', string | null | undefined>>) {
   const parts = [v.vehicle, [v.vehicleBrand, v.vehicleModel].filter(Boolean).join(' '), v.vehiclePlate].map((x) => (x ?? '').trim()).filter(Boolean);
   return parts.length ? parts.join(' · ') : null;
 }
 
 /**
- * El auto de apoyo del Grupo, con los mismos datos que pide el Permiso de Acampe. Lo carga Jefatura una vez y
- * sale propuesto en cada permiso nuevo; en cada campamento se puede cambiar.
+ * Los autos de apoyo del Grupo, con los mismos datos que pide el Permiso de Acampe. Los carga Jefatura; los marcados
+ * salen propuestos en cada permiso nuevo (el primero en la planilla, los demás en la hoja anexa) y en cada
+ * campamento se pueden sacar, cambiar o sumar otros.
  */
 export function SupportVehicleDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const q = useSupportVehicle();
-  const { register, handleSubmit, reset, setError, formState } = useForm<Form>({ resolver: zodResolver(campSupportVehicleSchema) as never });
+  const { register, control, handleSubmit, reset, setError, formState } = useForm<Form>({ resolver: zodResolver(campSupportCarsSchema) as never, defaultValues: { cars: [] } });
+  const cars = useFieldArray({ control, name: 'cars' });
   useEffect(() => {
-    if (q.data) reset({ vehicle: q.data.vehicle ?? '', vehiclePlate: q.data.vehiclePlate ?? '', vehicleBrand: q.data.vehicleBrand ?? '', vehicleModel: q.data.vehicleModel ?? '' });
+    if (q.data)
+      reset({
+        cars: q.data.cars.length
+          ? q.data.cars.map((c) => ({ vehicle: c.vehicle ?? '', vehiclePlate: c.vehiclePlate ?? '', vehicleBrand: c.vehicleBrand ?? '', vehicleModel: c.vehicleModel ?? '', proposed: c.proposed }))
+          : [EMPTY],
+      });
   }, [q.data, reset]);
   const ro = !q.data?.canEdit;
-  const e = formState.errors;
+  const e = formState.errors.cars;
   const save = handleSubmit(async (v) => {
     try {
-      qc.setQueryData(['camp-support-vehicle'], await api.put<SupportVehicle>('/camps/support-vehicle', v));
-      toast.ok('Auto de apoyo guardado');
+      qc.setQueryData(['camp-support-vehicle'], await api.put<SupportVehicles>('/camps/support-vehicle', v));
+      toast.ok('Autos de apoyo guardados');
       onClose();
     } catch (err) {
       if (!applyServerErrors(err, setError)) toast.error(err);
     }
   });
-  const f = (name: keyof Form, label: string, placeholder?: string) => (
-    <Field label={label} error={e[name]?.message}>
-      <Input placeholder={placeholder} disabled={ro} invalid={!!e[name]} autoComplete="off" {...register(name)} />
+  const f = (i: number, name: Exclude<keyof Car, 'proposed'>, label: string, placeholder?: string) => (
+    <Field label={label} error={e?.[i]?.[name]?.message}>
+      <Input placeholder={placeholder} disabled={ro} invalid={!!e?.[i]?.[name]} autoComplete="off" {...register(`cars.${i}.${name}`)} />
     </Field>
   );
   return (
     <Modal
-      title="Auto de apoyo del Grupo"
+      title="Autos de apoyo del Grupo"
       onClose={onClose}
       footer={
         ro ? (
@@ -70,17 +80,42 @@ export function SupportVehicleDialog({ onClose }: { onClose: () => void }) {
       }
     >
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : (
-        <form className="form-grid" onSubmit={save} noValidate>
-          <p className="full muted" style={{ margin: 0 }}>
-            Sale propuesto en cada Permiso de Acampe nuevo, en «Vehículo de apoyo». Si un campamento usa otro, se cambia en el permiso de ese campamento.
-            {ro ? ' Lo carga Jefatura de Grupo.' : ''}
+        <form className="stack" onSubmit={save} noValidate>
+          <p className="muted" style={{ margin: 0 }}>
+            Los marcados «Sale propuesto» van solos en cada Permiso de Acampe nuevo: el primero en la planilla y los demás en una hoja anexa (la planilla tiene lugar
+            para uno solo). En cada campamento se pueden sacar o sumar otros.
+            {ro ? ' Los carga Jefatura de Grupo.' : ''}
           </p>
-          {f('vehicle', 'Vehículo de apoyo', 'Ej: vehículo propio')}
-          {f('vehiclePlate', 'Patente')}
-          {f('vehicleBrand', 'Marca')}
-          {f('vehicleModel', 'Modelo')}
+          {cars.fields.map((c, i) => (
+            <fieldset key={c.id} className="car-box" id={`support-car-${i}`}>
+              <legend>
+                Auto {i + 1}
+                {!ro ? (
+                  <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={`Quitar el auto ${i + 1}`} title="Quitar" onClick={() => cars.remove(i)}>
+                    <Trash2 />
+                  </button>
+                ) : null}
+              </legend>
+              <div className="form-grid">
+                {f(i, 'vehicle', 'Vehículo de apoyo', 'Ej: vehículo propio')}
+                {f(i, 'vehiclePlate', 'Patente')}
+                {f(i, 'vehicleBrand', 'Marca')}
+                {f(i, 'vehicleModel', 'Modelo')}
+                <label className="row full" style={{ gap: 6 }}>
+                  <input type="checkbox" disabled={ro} {...register(`cars.${i}.proposed`)} /> Sale propuesto en los permisos nuevos
+                </label>
+              </div>
+            </fieldset>
+          ))}
+          {!ro && cars.fields.length < 8 ? (
+            <div>
+              <Button variant="secondary" onClick={() => cars.append({ ...EMPTY })} id="btn-support-car-add">
+                <Plus /> Agregar otro auto
+              </Button>
+            </div>
+          ) : null}
           {q.data?.updatedAt ? (
-            <p className="full muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
               Última actualización: {formatDate(q.data.updatedAt.slice(0, 10))}
               {q.data.updatedBy ? ` · ${q.data.updatedBy}` : ''}
             </p>

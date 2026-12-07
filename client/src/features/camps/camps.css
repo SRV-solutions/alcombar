@@ -291,3 +291,37 @@
 .truck-print th { background: #eee; }
 .truck-print td.num { text-align: right; font-weight: 700; }
 .truck-print td.box { min-width: 70px; height: 22px; }
+
+/* Autos de apoyo: cada auto en su recuadro */
+.car-box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.4rem 0.9rem 0.9rem;
+  margin: 0;
+  min-width: 0;
+}
+.car-box legend {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+/* Lo que aprendimos (feedback del campamento) */
+.feedback-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.5rem; }
+.feedback-item { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; }
+.feedback-item.is-bien { border-left-color: var(--ok); }
+.feedback-item.is-mejorar { border-left-color: var(--expiring); }
+.feedback-icon { flex: none; display: inline-flex; margin-top: 2px; }
+.feedback-icon svg { width: 16px; height: 16px; }
+.feedback-item.is-bien .feedback-icon { color: var(--ok); }
+.feedback-item.is-mejorar .feedback-icon { color: var(--expiring); }
+.feedback-body { flex: 1; min-width: 0; }
+.feedback-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-meta { font-size: 0.8rem; margin-top: 2px; }
+.feedback-form { gap: 0.5rem; }
+.feedback-prev { margin-top: 1rem; }
+.feedback-prev summary { cursor: pointer; font-weight: 600; }
+.feedback-prev-camp { margin-top: 0.75rem; }
+.feedback-prev-camp .feedback-list { margin-top: 0.4rem; }

@@ -1072,7 +1072,7 @@ export const TUTORIALS: Tutorial[] = [
         target: firstRow,
         pose: 'think',
         title: 'Adentro del campamento',
-        text: '"Inscripción y legajo": inscribís a los chicos (se les genera el cargo) y el semáforo te dice a quién le falta la autorización, el DNI o la ficha médica. Con «Firmar acá», la madre, el padre o el tutor firma la autorización con el dedo en tu celular, con el lugar y las fechas del campamento ya completos. «Autorizaciones en PDF» baja las de todos los inscriptos juntas. "Presupuesto y rendición": armás los costos como en una planilla (precio unitario × cantidad, por sección, o pegando las filas desde tu planilla), y después los gastos y la rendición. "Logística": menú, compras, transporte y los materiales prestados del inventario.',
+        text: '"Inscripción y legajo": inscribís a los chicos (se les genera el cargo) y el semáforo te dice a quién le falta la autorización, el DNI o la ficha médica. Con «Firmar acá», la madre, el padre o el tutor firma la autorización con el dedo en tu celular, con el lugar y las fechas del campamento ya completos. «Autorizaciones en PDF» baja las de todos los inscriptos juntas. "Presupuesto y rendición": armás los costos como en una planilla (precio unitario × cantidad, por sección, o pegando las filas desde tu planilla), y después los gastos y la rendición; si te equivocaste en un gasto, tocá su descripción o el lápiz para corregirlo, o el tacho para borrarlo. "Logística": menú, compras, transporte y los materiales prestados del inventario.',
       },
       {
         pose: 'think',
@@ -1082,7 +1082,7 @@ export const TUTORIALS: Tutorial[] = [
       {
         pose: 'point',
         title: 'Permiso de acampe y plan',
-        text: 'En la pestaña "Permiso de acampe y plan" completás lo que pide la planilla de Scouts de Argentina (transporte, hospital y comisaría más cercanos, vehículo de apoyo, Director/a de Zona) y bajás el Permiso de Acampe en PDF, listo para subir a Cruz del Sur. El Grupo, las cantidades por rama y el Jefe/a de Campo salen solos. El Jefe/a de Campo lo firma ahí mismo, con el dedo o con su firma ya guardada. Ahí mismo bajás el plan del campamento: objetivos, programa de cada día, materiales y nómina. Y con «Duplicar» armás el próximo campamento a partir de este, con su permiso y su cronograma.',
+        text: 'En la pestaña "Permiso de acampe y plan" completás lo que pide la planilla de Scouts de Argentina (transporte, hospital y comisaría más cercanos, vehículos de apoyo, Director/a de Zona) y bajás el Permiso de Acampe en PDF, listo para subir a Cruz del Sur. El Grupo, las cantidades por rama y el Jefe/a de Campo salen solos. El Jefe/a de Campo lo firma ahí mismo, con el dedo o con su firma ya guardada. Ahí mismo bajás el plan del campamento: objetivos, programa de cada día, materiales y nómina. Y con «Duplicar» armás el próximo campamento a partir de este, con su permiso y su cronograma.',
       },
       {
         target: button('Lugares de acampe'),
@@ -1091,6 +1091,163 @@ export const TUTORIALS: Tutorial[] = [
         text: 'Los lugares donde fuimos, con contacto, servicios y la calificación de cada vez.',
       },
       { pose: 'cheer', title: '¡Siempre listos!', text: 'Las noches de campamento realizadas suman solas a los estándares de progresión de la unidad.' },
+    ],
+  },
+  {
+    id: 'campamento-anual',
+    title: 'El campamento anual del Grupo',
+    description: 'Jefatura arma el del Grupo con su grilla común; cada unidad arma el suyo adentro y queda sincronizado en vivo.',
+    keywords: ['campamento anual', 'campamento del grupo', 'grilla común', 'servicio', 'sincronizado', 'en vivo', 'jefatura', 'campamento de la unidad'],
+    audience: (c) => c.can('camps', 'view'),
+    steps: [
+      {
+        route: '/campamentos',
+        target: nav('/campamentos'),
+        pose: 'point',
+        title: 'Un campamento para todo el Grupo',
+        text: 'El campamento anual lo crea Jefatura como campamento «del Grupo» (sin unidad). Adentro se arma lo que vale para todos, y cada unidad arma el suyo dentro de ese.',
+      },
+      {
+        target: { selector: '#btn-model-day' },
+        pose: 'point',
+        title: 'El día modelo',
+        text: 'Diana, comidas, izado, arrío, celebración y silencio con sus horarios. Lo define Jefatura y sirve para armar la grilla de un toque.',
+      },
+      {
+        pose: 'think',
+        title: 'La grilla común',
+        text: 'En el campamento del Grupo → «Programa y cronograma» → «Grilla común del Grupo»: qué unidad está de servicio cada día, el valor o testimonio del día y los momentos de todos. «Armar con el día modelo» la completa y después se ajusta día por día.',
+      },
+      {
+        pose: 'think',
+        title: 'El campamento de cada unidad',
+        text: 'En la pestaña «Datos» del campamento del Grupo, «Armar el de…» crea el de tu unidad con las mismas fechas, lugar y transporte. Ahí van sus inscriptos, presupuesto, permiso y cronograma, y la grilla común le aparece fija.',
+      },
+      {
+        pose: 'point',
+        title: 'Sincronizado en vivo',
+        text: 'Si Jefatura cambia las fechas, el lugar, el transporte o la grilla común, el campamento de cada unidad se actualiza solo, sin recargar (lo que la unidad cambió por su cuenta se respeta). Al equipo de la unidad le llega un aviso en la campanita, sin mail. En la lista, los de las unidades dicen «sigue al del Grupo».',
+      },
+      { pose: 'cheer', title: '¡Todos con la misma grilla!', text: 'Así nadie trabaja con una versión vieja del cronograma.' },
+    ],
+  },
+  {
+    id: 'cronograma-en-grilla',
+    title: 'El cronograma del campamento en grilla',
+    description: 'Los días uno al lado del otro, como la planilla: tocar un momento, agregar otro, colores y las fichas.',
+    keywords: ['grilla', 'cronograma', 'planilla', 'colores', 'momento', 'ficha reme', 'fichas del campamento', 'horarios'],
+    audience: (c) => c.can('camps', 'view'),
+    steps: [
+      { route: '/campamentos', target: firstRow, clickOnNext: true, pose: 'point', title: 'Abrí un campamento', text: 'Te abro el primero de la lista.' },
+      {
+        target: tab('Programa y cronograma'),
+        clickOnNext: true,
+        pose: 'point',
+        title: 'Programa y cronograma',
+        text: 'Acá están la propuesta, el cronograma de cada día y las fichas del campamento.',
+      },
+      {
+        target: { selector: '#btn-view-grid' },
+        pose: 'point',
+        title: 'Grilla o lista',
+        text: '«Grilla» muestra un día al lado del otro y las horas hacia abajo; cada momento ocupa lo que dura. «Lista» vuelve a la vista de antes.',
+      },
+      {
+        pose: 'think',
+        title: 'Tocar un momento',
+        text: 'Tocá un momento para cambiar la ficha REME, el responsable, los materiales, el día o el color; tocá un lugar vacío para agregar uno a esa hora. Lo marcado «Todos» viene de la grilla común del Grupo.',
+      },
+      {
+        pose: 'think',
+        title: 'Colores',
+        text: 'Cada momento puede tener un color, como en la planilla. Al pintar uno podés pintar igual todos los que se llaman igual; las comidas y las ceremonias toman el color del día modelo.',
+      },
+      { pose: 'point', title: 'Las fichas del campamento', text: 'Más abajo están las fichas del campamento: tocá el nombre de una para abrirla, o «PDF» para bajarla.' },
+      { pose: 'cheer', title: '¡Como la planilla, pero mejor!', text: 'Y lo ve todo el equipo, siempre actualizado.' },
+    ],
+  },
+  {
+    id: 'camion-del-campamento',
+    title: 'El camión del campamento',
+    description: 'La lista de lo que va en el camión y los controles al cargar y descargar, para que vuelva todo.',
+    keywords: ['camión', 'camion', 'carga', 'descarga', 'mesas', 'tablones', 'caballetes', 'falta', 'roto', 'logística'],
+    audience: (c) => c.can('camps', 'view'),
+    steps: [
+      { route: '/campamentos', target: firstRow, clickOnNext: true, pose: 'point', title: 'Abrí un campamento', text: 'Te abro el primero de la lista.' },
+      { target: tab('Camión'), clickOnNext: true, pose: 'point', title: 'La pestaña Camión', text: 'Todo lo del camión del campamento está acá.' },
+      {
+        target: { selector: '#btn-truck-add' },
+        pose: 'point',
+        title: 'La lista',
+        text: 'Lo que va (mesas, tablones, caballetes…) con su cantidad: escrito a mano o del inventario. También podés pegarla de una planilla o copiarla de otro campamento.',
+      },
+      {
+        target: { selector: '#btn-truck-team' },
+        pose: 'point',
+        title: 'Quiénes están a cargo',
+        text: 'Jefatura elige quiénes controlan el camión. Ellos lo encuentran en Inventario → Camión.',
+      },
+      {
+        target: { selector: '.truck-stage' },
+        pose: 'think',
+        title: 'Los controles',
+        text: 'Desde el celular: carga en el Grupo, descarga en el campamento, carga para volver y descarga en el Grupo. En cada cosa marcás «Están todas» o contás las que están y las rotas; al volver se ve qué falta comparado con lo que salió.',
+      },
+      { pose: 'cheer', title: '¡Que vuelva todo!', text: 'Y si algo se rompió, queda anotado.' },
+    ],
+  },
+  {
+    id: 'autos-de-apoyo',
+    title: 'Los autos de apoyo',
+    description: 'Cargar los autos de apoyo del Grupo y usarlos en el Permiso de Acampe, uno o varios.',
+    keywords: ['auto', 'autos de apoyo', 'vehículo', 'vehiculo', 'patente', 'marca', 'modelo', 'permiso de acampe', 'hoja anexa'],
+    audience: (c) => c.can('camps', 'view'),
+    steps: [
+      {
+        route: '/campamentos',
+        target: { selector: '#btn-support-vehicle' },
+        pose: 'point',
+        title: 'Los autos de apoyo del Grupo',
+        text: 'Jefatura los carga acá, con lo que pide el Permiso de Acampe: vehículo, patente, marca y modelo. Pueden ser varios.',
+      },
+      {
+        pose: 'think',
+        title: 'Sale propuesto',
+        text: 'Los marcados «Sale propuesto» van solos en cada permiso nuevo. Los otros quedan a mano para sumarlos en el campamento que los use.',
+      },
+      {
+        pose: 'think',
+        title: 'En el permiso',
+        text: 'En el campamento → «Permiso de acampe y plan» → «Vehículo de apoyo»: «Usar» o «Sumar» trae un auto del Grupo, «Otro vehículo» agrega uno a mano y el tacho lo saca.',
+      },
+      {
+        pose: 'point',
+        title: 'En el PDF',
+        text: 'La planilla de Scouts de Argentina tiene lugar para un solo vehículo: el primero va ahí, con «+N (ver anexo)», y todos juntos en una hoja anexa del PDF.',
+      },
+      { pose: 'cheer', title: '¡Listo para Cruz del Sur!', text: 'Sin volver a escribir la patente en cada permiso.' },
+    ],
+  },
+  {
+    id: 'lo-que-aprendimos',
+    title: 'Lo que aprendimos en cada campamento',
+    description: 'Anotar lo que salió bien y lo que hay que mejorar, y verlo al armar el próximo.',
+    keywords: ['feedback', 'aprendizajes', 'lo que aprendimos', 'evaluación', 'mejorar', 'salió bien', 'lecciones', 'nos costó'],
+    audience: (c) => c.can('camps', 'view'),
+    steps: [
+      { route: '/campamentos', target: firstRow, clickOnNext: true, pose: 'point', title: 'Abrí un campamento', text: 'Te abro el primero de la lista.' },
+      {
+        target: { selector: '#camp-feedback-form' },
+        pose: 'point',
+        title: 'Lo que aprendimos',
+        text: 'Al final de «Datos» anotás lo que salió bien o lo que hay que mejorar (por ejemplo: «nos costó organizarnos»). Lo puede escribir cualquiera que ve el campamento; queda con su nombre y lo puede borrar.',
+      },
+      {
+        pose: 'think',
+        title: 'De campamentos anteriores',
+        text: 'Abajo aparece lo que se anotó en los campamentos anteriores de la unidad (o del Grupo) y en los que se hicieron en el mismo lugar, para tenerlo a mano al armar el próximo.',
+      },
+      { pose: 'cheer', title: '¡Así vamos aprendiendo!', text: 'Cada campamento sale un poco mejor que el anterior.' },
     ],
   },
 
@@ -1247,8 +1404,8 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: 'avisos',
     title: 'Los avisos',
-    description: 'La campanita: lo que te toca, sin tener que andar buscando.',
-    keywords: ['avisos', 'notificaciones', 'campanita', 'mails'],
+    description: 'La campanita: lo que te toca, en vivo, sin tener que andar buscando.',
+    keywords: ['avisos', 'notificaciones', 'campanita', 'mails', 'en vivo', 'nuevo aviso'],
     audience: (c) => c.loggedIn,
     steps: [
       {
@@ -1261,6 +1418,11 @@ export const TUTORIALS: Tutorial[] = [
         pose: 'think',
         title: 'Tocá un aviso',
         text: 'Te lleva directo a lo que corresponde. Los avisos también te llegan por mail.',
+      },
+      {
+        pose: 'point',
+        title: 'En vivo',
+        text: 'Con la app abierta, los avisos llegan solos: a los pocos segundos sale «Nuevo aviso» abajo, la campanita suma uno y la pestaña del navegador muestra cuántos tenés sin leer. Los números del menú, como las altas y bajas, también se actualizan solos.',
       },
       { pose: 'cheer', title: '¡Siempre al tanto!', text: 'Así nadie se entera tarde de nada.' },
     ],

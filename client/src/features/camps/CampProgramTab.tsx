@@ -90,7 +90,6 @@ export function CampProgramTab({ c, refetch }: { c: CampDetail; refetch: () => u
   const dates = datesBetween(c.startDate, c.endDate);
   const multi = p.units.length > 1;
   const units = [...p.units].sort((a, b) => Number(b.unit.id === c.ownerUnitId) - Number(a.unit.id === c.ownerUnitId));
-  const canViewUnit = (id: string | null) => !!id && !!p.units.find((u) => u.unit.id === id)?.canView;
   const isGroupCamp = !c.ownerUnitId;
   const gridOf = (date: string) => p.grid.days.find((g) => g.date === date) ?? null;
   const [view, setView] = useScheduleView();
@@ -199,13 +198,13 @@ export function CampProgramTab({ c, refetch }: { c: CampDetail; refetch: () => u
             {p.sheets.map((s) => (
               <li key={s.id}>
                 <div className="name">
-                  {canViewUnit(s.unitId) ? <Link to={`/programa/fichas/${s.id}`}>{s.name}</Link> : s.name}
+                  {s.canView ? <Link to={`/programa/fichas/${s.id}`}>{s.name}</Link> : s.name}
                   <span className="code">{s.code}</span>
                 </div>
                 <div className="row" style={{ gap: 6 }}>
                   <SheetStatusBadge status={s.status} />
                   {!s.inSchedule ? <Badge tone="warn">Fuera del cronograma</Badge> : null}
-                  {canViewUnit(s.unitId) ? (
+                  {s.canView ? (
                     <Link className="btn btn-ghost btn-sm" to={`/programa/fichas/${s.id}/imprimir?descargar=1`} title="Descargar la ficha en PDF">
                       <Download /> PDF
                     </Link>

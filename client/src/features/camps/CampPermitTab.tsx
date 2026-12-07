@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Car, Download, Save } from 'lucide-react';
-import { BRANCH_INFO, BRANCHES, CAMP_VEHICLE_KEYS, campPermitSchema, type CampPermitInput, type SignatureData } from '@shared';
+import { Car, Download, Plus, Save, Trash2 } from 'lucide-react';
+import { BRANCH_INFO, BRANCHES, CAMP_VEHICLE_KEYS, campPermitSchema, hasVehicleData, type CampPermitInput, type CampPermitTextKey, type CampSupportVehicle, type SignatureData } from '@shared';
 import { useSupportVehicle, vehicleLine } from './SupportVehicle';
 import { api } from '../../lib/api';
 import { applyServerErrors } from '../../lib/forms';
@@ -12,7 +12,10 @@ import { Button, Card, ErrorBox, Field, Input, Loading } from '../../components/
 import { CampPermitSignature } from './CampPermitSignature';
 import type { CampDetail, CampPermit } from './types';
 
-type Key = keyof CampPermit['values'];
+type Key = CampPermitTextKey;
+type VehicleKey = (typeof CAMP_VEHICLE_KEYS)[number];
+const VEHICLE_LABEL: Record<VehicleKey, string> = { vehicle: 'Vehículo de apoyo', vehiclePlate: 'Patente', vehicleBrand: 'Marca', vehicleModel: 'Modelo' };
+const plate = (v: Partial<Record<VehicleKey, string | null | undefined>>) => (v.vehiclePlate ?? '').replace(/\s+/g, '').toUpperCase();
 /** Lo que conviene tener completo antes de presentar el permiso (no impide descargarlo). */
 const EXPECTED: [Key, string][] = [
   ['placeLocality', 'localidad'],
@@ -39,11 +42,12 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
   const qc = useQueryClient();
   const key = ['camp-permit', c.id];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<CampPermit>(`/camps/${c.id}/permit`) });
-  const { register, handleSubmit, formState, setError, reset, watch, setValue } = useForm<CampPermitInput>({ resolver: zodResolver(campPermitSchema) });
+  const { register, control, handleSubmit, formState, setError, reset, watch, setValue } = useForm<CampPermitInput>({ resolver: zodResolver(campPermitSchema) });
+  const more = useFieldArray({ control, name: 'moreVehicles' });
   const groupCar = useSupportVehicle();
   const [busy, setBusy] = useState('');
   useEffect(() => {
-    if (q.data) reset(q.data.values as CampPermitInput);
+    if (q.data) reset(q.data.values as unknown as CampPermitInput);
   }, [q.data, reset]);
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
@@ -52,10 +56,22 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
   const ro = !p.canEdit;
   const values = watch();
   const companions = Number(values.companions || 0) || 0;
-  // El auto de apoyo del Grupo, para traerlo si el permiso tiene otro o ninguno
-  const car = groupCar.data;
-  const carLine = car ? vehicleLine(car) : null;
-  const sameCar = !!car && CAMP_VEHICLE_KEYS.every((k) => String(values[k] ?? '').trim() === (car[k] ?? ''));
+  // Los autos de apoyo del Grupo que todavía no están en este permiso, para sumarlos con un toque
+  const first = values as Partial<Record<VehicleKey, string | null>>;
+  const inPermit = [first, ...(values.moreVehicles ?? [])].filter((v) => hasVehicleData(v));
+  const groupCars = (groupCar.data?.cars ?? []).filter((gc) => !inPermit.some((v) => (plate(gc) ? plate(v) === plate(gc) : vehicleLine(v) === vehicleLine(gc))));
+  const firstEmpty = !hasVehicleData(first);
+  const addCar = (v: Partial<CampSupportVehicle>) => {
+    const car = Object.fromEntries(CAMP_VEHICLE_KEYS.map((k) => [k, v[k] ?? ''])) as Record<VehicleKey, string>;
+    if (firstEmpty) CAMP_VEHICLE_KEYS.forEach((k) => setValue(k, car[k], { shouldDirty: true }));
+    else more.append(car);
+  };
+  // Sacar el primero: el segundo pasa a la planilla
+  const removeFirst = () => {
+    const next = values.moreVehicles?.[0];
+    CAMP_VEHICLE_KEYS.forEach((k) => setValue(k, next?.[k] ?? '', { shouldDirty: true }));
+    if (next) more.remove(0);
+  };
   const noOne = p.auto.beneficiaries + p.auto.leaders === 0;
   const missing = [
     ...(noOne ? ['inscriptos (las cantidades salen de «Inscripción y legajo»)'] : []),
@@ -72,7 +88,7 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
           try {
             const saved = await api.put<CampPermit>(`/camps/${c.id}/permit`, v);
             qc.setQueryData(key, saved);
-            reset(saved.values as CampPermitInput);
+            reset(saved.values as unknown as CampPermitInput);
             if (!quiet) toast.ok('Datos del permiso guardados');
             resolve(true);
           } catch (err) {
@@ -211,24 +227,62 @@ export function CampPermitTab({ c }: { c: CampDetail }) {
             {f('arrivalDate', 'Fecha de llegada', { type: 'date', hint: 'El Grupo pone acá la vuelta; si tu Distrito pide la llegada al lugar, cambiala.' })}
             {f('arrivalTime', 'Hora de llegada', { type: 'time' })}
             {f('campPhone', 'Teléfono celular en el campamento')}
-            {f('vehicle', 'Vehículo de apoyo', { placeholder: 'Ej: vehículo propio' })}
-            {f('vehiclePlate', 'Patente')}
-            {f('vehicleBrand', 'Marca')}
-            {f('vehicleModel', 'Modelo')}
-            {carLine && !sameCar && !ro ? (
-              <div className="full row" style={{ gap: 8 }}>
-                <span className="muted">Auto de apoyo del Grupo: {carLine}</span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  id="btn-permit-group-car"
-                  onClick={() => CAMP_VEHICLE_KEYS.forEach((k) => setValue(k, car?.[k] ?? '', { shouldDirty: true }))}
-                >
-                  <Car /> Usar este auto
-                </Button>
-              </div>
-            ) : null}
           </div>
+          <fieldset className="car-box" id="permit-car-0" style={{ marginTop: '0.75rem' }}>
+            <legend>
+              Vehículo de apoyo{more.fields.length ? ' 1 (va en la planilla)' : ''}
+              {!ro && !firstEmpty ? (
+                <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="Quitar este vehículo" title="Quitar" onClick={removeFirst}>
+                  <Trash2 />
+                </button>
+              ) : null}
+            </legend>
+            <div className="form-grid">
+              {f('vehicle', 'Vehículo de apoyo', { placeholder: 'Ej: vehículo propio' })}
+              {f('vehiclePlate', 'Patente')}
+              {f('vehicleBrand', 'Marca')}
+              {f('vehicleModel', 'Modelo')}
+            </div>
+          </fieldset>
+          {more.fields.map((m, i) => (
+            <fieldset key={m.id} className="car-box" id={`permit-car-${i + 1}`} style={{ marginTop: '0.75rem' }}>
+              <legend>
+                Vehículo de apoyo {i + 2} (va en la hoja anexa)
+                {!ro ? (
+                  <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={`Quitar el vehículo ${i + 2}`} title="Quitar" onClick={() => more.remove(i)}>
+                    <Trash2 />
+                  </button>
+                ) : null}
+              </legend>
+              <div className="form-grid">
+                {CAMP_VEHICLE_KEYS.map((k) => (
+                  <Field key={k} label={VEHICLE_LABEL[k]} error={e.moreVehicles?.[i]?.[k]?.message}>
+                    <Input disabled={ro} invalid={!!e.moreVehicles?.[i]?.[k]} autoComplete="off" {...register(`moreVehicles.${i}.${k}`)} />
+                  </Field>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+          {!ro ? (
+            <div className="row" style={{ gap: 8, marginTop: '0.75rem', flexWrap: 'wrap' }}>
+              {groupCars.map((gc, i) => (
+                <Button key={i} size="sm" variant="secondary" id={i === 0 ? 'btn-permit-group-car' : undefined} onClick={() => addCar(gc)}>
+                  <Car /> {firstEmpty ? 'Usar' : 'Sumar'} {vehicleLine(gc)}
+                </Button>
+              ))}
+              {!firstEmpty && more.fields.length < 7 ? (
+                <Button size="sm" variant="secondary" id="btn-permit-car-add" onClick={() => more.append({ vehicle: '', vehiclePlate: '', vehicleBrand: '', vehicleModel: '' })}>
+                  <Plus /> Otro vehículo
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {more.fields.length ? (
+            <p className="muted" style={{ margin: '0.5rem 0 0', fontSize: '0.85rem' }}>
+              La planilla de Scouts de Argentina tiene lugar para un vehículo: en el PDF el primero va en la planilla («+{more.fields.length} (ver anexo)») y
+              todos juntos en una hoja anexa.
+            </p>
+          ) : null}
         </Card>
 
         <Card title="Jefe/a de Campo">

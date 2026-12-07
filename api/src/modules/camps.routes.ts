@@ -6,7 +6,8 @@
  */
 import { Router, type Request, type Response } from 'express';
 import { accountIdsFor, withClosedMonth } from '../lib/accountAccess';
-import { Op, QueryTypes, type Transaction as SqlTx } from 'sequelize';
+import { col, fn, Op, QueryTypes, type Transaction as SqlTx } from 'sequelize';
+import { z } from 'zod';
 import {
   BRANCH_INFO,
   BRANCHES,
@@ -16,7 +17,9 @@ import {
   campDayMinute,
   campGridSchema,
   campModelDaySchema,
-  campSupportVehicleSchema,
+  campFeedbackSchema,
+  campSupportCarsSchema,
+  hasVehicleData,
   canGroupWide,
   DEFAULT_CAMP_MODEL_DAY,
   sameMoment,
@@ -52,6 +55,7 @@ import {
   AppSetting,
   Camp,
   CampDay,
+  CampFeedback,
   CampBudgetLine,
   CampEnrollment,
   CampMenuItem,
@@ -64,12 +68,12 @@ import {
   Movement,
 } from '../models/treasury';
 import { writeAudit } from '../lib/audit';
-import { notifyReferents } from '../lib/notify';
+import { notifyInApp, notifyReferents, unitTeamRecipients } from '../lib/notify';
 import { currentContext } from '../lib/context';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
 import { campProgram, gridOf } from '../lib/campProgram';
 import { unitForecast } from '../lib/unitBox';
-import { buildPermit, permitPdfData, permitToStore, savedSignatureOf, supportVehicle, SUPPORT_VEHICLE_KEY, type PermitSignature } from '../lib/campPermit';
+import { buildPermit, permitPdfData, permitToStore, savedSignatureOf, supportVehicles, SUPPORT_VEHICLE_KEY, type PermitSignature } from '../lib/campPermit';
 import { ActivitySheet, MeetingItem, MeetingProgram } from '../models/program';
 import { campPermitPdf } from '../lib/campPermitPdf';
 import { campPlanPdf, type PlanDay, type PlanPdfData } from '../lib/campPlanPdf';
@@ -189,24 +193,25 @@ campsRouter.put(
 );
 
 // ===================================================================
-// Auto de apoyo del Grupo (lo carga Jefatura; sale propuesto en cada permiso de acampe nuevo)
+// Autos de apoyo del Grupo (los carga Jefatura; los marcados salen propuestos en cada permiso de acampe nuevo)
 // ===================================================================
 campsRouter.get(
   '/support-vehicle',
   authorize('camps', 'view'),
   ah(async (req, res) => {
-    res.json({ ...(await supportVehicle()), canEdit: canGroupWide(req.auth, 'camps', 'approve') });
+    res.json({ ...(await supportVehicles()), canEdit: canGroupWide(req.auth, 'camps', 'approve') });
   }),
 );
 campsRouter.put(
   '/support-vehicle',
   ah(async (req, res) => {
-    if (!canGroupWide(req.auth, 'camps', 'approve')) throw forbidden('El auto de apoyo lo carga Jefatura de Grupo');
-    const data = parse(campSupportVehicleSchema, req.body);
-    await AppSetting.upsert({ key: SUPPORT_VEHICLE_KEY, value: data, updatedByUserId: req.user!.id } as never);
-    const what = [data.vehicleBrand, data.vehicleModel, data.vehiclePlate].filter(Boolean).join(' ') || 'sin datos';
-    await writeAudit({ action: 'update', entity: 'AppSetting', entityId: null, summary: `Auto de apoyo del Grupo: ${what}` });
-    res.json({ ...(await supportVehicle()), canEdit: true });
+    if (!canGroupWide(req.auth, 'camps', 'approve')) throw forbidden('Los autos de apoyo los carga Jefatura de Grupo');
+    const { cars } = parse(campSupportCarsSchema, req.body);
+    const list = cars.filter(hasVehicleData);
+    await AppSetting.upsert({ key: SUPPORT_VEHICLE_KEY, value: { cars: list }, updatedByUserId: req.user!.id } as never);
+    const what = list.map((c) => [c.vehicleBrand, c.vehicleModel, c.vehiclePlate].filter(Boolean).join(' ') || c.vehicle || 'sin datos').join('; ') || 'ninguno';
+    await writeAudit({ action: 'update', entity: 'AppSetting', entityId: null, summary: `Autos de apoyo del Grupo: ${what}` });
+    res.json({ ...(await supportVehicles()), canEdit: true });
   }),
 );
 
@@ -227,6 +232,66 @@ async function checkParent(parentCampId: string | null | undefined, ownerUnitId:
 async function joinParent(parentCampId: string | null | undefined, unitId: string | null | undefined, transaction: SqlTx) {
   if (!parentCampId || !unitId) return;
   if (!(await CampUnit.findOne({ where: { campId: parentCampId, unitId }, transaction }))) await CampUnit.create({ campId: parentCampId, unitId }, { transaction });
+}
+
+// ---- El campamento de cada unidad sigue al del Grupo ----
+/** Lo que el campamento de una unidad toma del campamento del Grupo del que cuelga. */
+const FOLLOW_FIELDS = ['type', 'startDate', 'endDate', 'campSiteId', 'place', 'transportCompany', 'transportContact', 'transportSchedule', 'transportNotes'] as const;
+type FollowField = (typeof FOLLOW_FIELDS)[number];
+const FOLLOW_LABEL: Record<FollowField | 'name', string> = {
+  name: 'nombre',
+  type: 'tipo',
+  startDate: 'fechas',
+  endDate: 'fechas',
+  campSiteId: 'lugar',
+  place: 'lugar',
+  transportCompany: 'transporte',
+  transportContact: 'transporte',
+  transportSchedule: 'transporte',
+  transportNotes: 'transporte',
+};
+export type CampFollowSnapshot = Pick<Camp, 'name' | FollowField>;
+const followSnapshot = (c: Camp): CampFollowSnapshot => ({ name: c.name, ...(Object.fromEntries(FOLLOW_FIELDS.map((f) => [f, c[f]])) as Pick<Camp, FollowField>) });
+const sameValue = (a: unknown, b: unknown) => (a ?? '') === (b ?? '');
+
+/**
+ * Cuando Jefatura cambia el campamento del Grupo, el de cada unidad que cuelga de él se actualiza solo: nombre,
+ * tipo, fechas, lugar y transporte. Solo lo que la unidad no cambió por su cuenta (si ya tenía otro valor, se
+ * respeta) y solo en los que todavía no se hicieron (borrador o aprobado). Devuelve qué cambió en cada uno.
+ */
+async function followParent(parent: Camp, before: CampFollowSnapshot, transaction: SqlTx) {
+  const children = await Camp.findAll({ where: { parentCampId: parent.id, status: ['borrador', 'aprobado'] }, transaction });
+  const out: { child: Camp; changed: string[] }[] = [];
+  for (const ch of children) {
+    const patch: Partial<CampFollowSnapshot> = {};
+    for (const f of FOLLOW_FIELDS) if (!sameValue(before[f], parent[f]) && sameValue(ch[f], before[f])) (patch as Record<string, unknown>)[f] = parent[f];
+    // El nombre: «<el del Grupo> · <la unidad>»
+    if (before.name !== parent.name && ch.name.startsWith(`${before.name} · `)) patch.name = `${parent.name}${ch.name.slice(before.name.length)}`.slice(0, 160);
+    // Que las fechas sigan siendo un rango válido
+    if ((patch.startDate ?? ch.startDate) > (patch.endDate ?? ch.endDate)) {
+      patch.startDate = parent.startDate;
+      patch.endDate = parent.endDate;
+    }
+    const keys = Object.keys(patch) as (FollowField | 'name')[];
+    if (!keys.length) continue;
+    await ch.update(patch, { transaction });
+    // El nombre y las fechas también salen en los cargos de los inscriptos
+    const enrs = await CampEnrollment.findAll({ where: { campId: ch.id, chargeId: { [Op.ne]: null } }, transaction });
+    for (const e of enrs) await syncCharge(e, ch, transaction);
+    const changed = [...new Set(keys.map((k) => FOLLOW_LABEL[k]))];
+    await writeAudit({ action: 'update', entity: 'Camp', entityId: ch.id, summary: `${ch.name}: sigue a «${parent.name}» (${changed.join(', ')})` }, transaction);
+    out.push({ child: ch, changed });
+  }
+  return out;
+}
+
+/** Avisa en la campanita (sin mail) al equipo de la unidad de cada campamento que cuelga del del Grupo. */
+async function tellChildTeams(req: Request, parent: Camp, list: { child: Camp; body: string; link: string }[]) {
+  for (const { child, body, link } of list) {
+    if (!child.ownerUnitId) continue;
+    const { userIds } = await unitTeamRecipients([child.ownerUnitId], req.user!.id);
+    await notifyInApp(userIds, { kind: 'campamento', title: `Jefatura cambió «${parent.name}»`, body, link });
+  }
 }
 
 // ===================================================================
@@ -479,6 +544,106 @@ campsRouter.post(
   }),
 );
 
+// ---- Lo que aprendimos (feedback del campamento) ----
+const feedbackJson = (req: Request, camp: Camp, f: CampFeedback) => ({
+  id: f.id,
+  kind: f.kind,
+  text: f.text,
+  createdAt: f.createdAt,
+  author: f.author ? { id: f.author.id, name: f.author.name } : null,
+  canDelete: f.userId === req.user!.id || can(req.auth, 'camps', 'edit', camp.ownerUnitId),
+});
+
+/**
+ * Lo que aprendimos en el campamento y, para tenerlo a mano, lo de los campamentos anteriores de la misma unidad (o
+ * del Grupo) y de los que se hicieron en el mismo lugar: hasta los últimos 4 que tengan algo escrito.
+ */
+campsRouter.get(
+  '/:id/feedback',
+  ah(async (req, res) => {
+    const camp = await loadCamp(parse(z.string().uuid(), req.params.id));
+    if (!canViewCamp(req, camp)) throw forbidden();
+    const author = { model: User, as: 'author', attributes: ['id', 'name'] };
+    const items = await CampFeedback.findAll({ where: { campId: camp.id }, include: [author], order: [['createdAt', 'ASC']] });
+    const same = [
+      camp.ownerUnitId ? { ownerUnitId: camp.ownerUnitId } : { ownerUnitId: null, parentCampId: null },
+      ...(camp.campSiteId ? [{ campSiteId: camp.campSiteId }] : []),
+    ];
+    const before = await Camp.findAll({
+      where: { id: { [Op.ne]: camp.id }, startDate: { [Op.lt]: camp.startDate }, [Op.or]: same },
+      include: [
+        { model: CampUnit, as: 'campUnits', attributes: ['unitId'] },
+        { model: CampFeedback, as: 'feedback', required: true, attributes: ['id'] },
+      ],
+      attributes: ['id', 'name', 'startDate', 'endDate', 'ownerUnitId', 'place'],
+      order: [['startDate', 'DESC']],
+    });
+    const visible = before.filter((c) => canViewCamp(req, c)).slice(0, 4);
+    const prevItems = visible.length
+      ? await CampFeedback.findAll({ where: { campId: visible.map((c) => c.id) }, include: [author], order: [['createdAt', 'ASC']] })
+      : [];
+    res.json({
+      items: items.map((f) => feedbackJson(req, camp, f)),
+      canAdd: true,
+      previous: visible.map((c) => ({
+        camp: { id: c.id, name: c.name, startDate: c.startDate, endDate: c.endDate, place: c.place, sameSite: !!camp.campSiteId && c.campSiteId === camp.campSiteId },
+        items: prevItems.filter((f) => f.campId === c.id).map((f) => ({ id: f.id, kind: f.kind, text: f.text, createdAt: f.createdAt, author: f.author ? { id: f.author.id, name: f.author.name } : null })),
+      })),
+    });
+  }),
+);
+/** Cualquiera que ve el campamento puede dejar lo que aprendió. */
+campsRouter.post(
+  '/:id/feedback',
+  ah(async (req, res) => {
+    const camp = await loadCamp(parse(z.string().uuid(), req.params.id));
+    if (!canViewCamp(req, camp)) throw forbidden();
+    const d = parse(campFeedbackSchema, req.body);
+    const f = await CampFeedback.create({ campId: camp.id, userId: req.user!.id, kind: d.kind, text: d.text });
+    await writeAudit({ action: 'create', entity: 'Camp', entityId: camp.id, summary: `${camp.name}: aprendizaje (${d.kind === 'bien' ? 'salió bien' : 'para mejorar'})` });
+    await f.reload({ include: [{ model: User, as: 'author', attributes: ['id', 'name'] }] });
+    res.status(201).json(feedbackJson(req, camp, f));
+  }),
+);
+/** Lo borra quien lo escribió o quien puede editar el campamento. */
+campsRouter.delete(
+  '/:id/feedback/:fid',
+  ah(async (req, res) => {
+    const camp = await loadCamp(parse(z.string().uuid(), req.params.id));
+    const f = await CampFeedback.findOne({ where: { id: parse(z.string().uuid(), req.params.fid), campId: camp.id } });
+    if (!f) throw notFound();
+    if (f.userId !== req.user!.id && !can(req.auth, 'camps', 'edit', camp.ownerUnitId)) throw forbidden('Lo puede borrar quien lo escribió');
+    await f.destroy();
+    await writeAudit({ action: 'delete', entity: 'Camp', entityId: camp.id, summary: `${camp.name}: se borró un aprendizaje` });
+    res.json({ ok: true });
+  }),
+);
+
+/**
+ * Para ver los cambios en vivo: una marca de cuándo cambió el campamento y, si cuelga del del Grupo, cuándo cambió ese
+ * (datos o grilla común). La pantalla del campamento la consulta cada pocos segundos y se actualiza si cambia.
+ */
+campsRouter.get(
+  '/:id/live',
+  ah(async (req, res) => {
+    const camp = await loadCamp(parse(z.string().uuid(), req.params.id));
+    if (!canViewCamp(req, camp)) throw forbidden();
+    let parent: string | null = null;
+    let parentName: string | null = null;
+    if (camp.parentCampId) {
+      const [p, grid] = await Promise.all([
+        Camp.findByPk(camp.parentCampId, { attributes: ['id', 'name', 'updatedAt'] }),
+        CampDay.findOne({ where: { campId: camp.parentCampId }, attributes: [[fn('COUNT', col('id')), 'n'], [fn('MAX', col('updated_at')), 'at']], raw: true }) as unknown as Promise<{ n: string; at: Date | null } | null>,
+      ]);
+      if (p) {
+        parent = `${(p.get('updatedAt') as Date).toISOString()}|${grid?.n ?? 0}|${grid?.at ? new Date(grid.at).toISOString() : ''}`;
+        parentName = p.name;
+      }
+    }
+    res.json({ self: (camp.get('updatedAt') as Date).toISOString(), parent, parentName });
+  }),
+);
+
 campsRouter.get(
   '/:id',
   ah(async (req, res) => {
@@ -683,6 +848,17 @@ campsRouter.put(
       }
       await writeAudit({ action: 'update', entity: 'Camp', entityId: camp.id, summary: `Grilla común de ${camp.name}: ${days.length} días` }, transaction);
     });
+    // A cada unidad le aparece sola (se lee del campamento del Grupo): se le avisa
+    const children = await Camp.findAll({ where: { parentCampId: camp.id, status: ['borrador', 'aprobado'] } });
+    void tellChildTeams(
+      req,
+      camp,
+      children.map((child) => ({
+        child,
+        link: `/campamentos/${child.id}?tab=programa`,
+        body: 'Cambió la grilla común (el servicio de cada día y los momentos de todos): ya la ves en el cronograma de tu campamento.',
+      })),
+    );
     res.json(await gridOf(camp));
   }),
 );
@@ -745,6 +921,8 @@ campsRouter.put(
     const oldCost = camp.cost;
     const oldUnitIds = [...new Set([...(camp.ownerUnitId ? [camp.ownerUnitId] : []), ...campUnitIds(camp)])];
     const newUnitIds = [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...data.unitIds])];
+    const before = followSnapshot(camp);
+    let followed: Awaited<ReturnType<typeof followParent>> = [];
     await sequelize.transaction(async (transaction) => {
       const { unitIds, ...fields } = data;
       await camp.update(fields, { transaction });
@@ -763,7 +941,19 @@ campsRouter.put(
         const enrs = await CampEnrollment.findAll({ where: { campId: camp.id, chargeId: { [Op.ne]: null } }, transaction });
         for (const e of enrs) await syncCharge(e, camp, transaction);
       }
+      // Campamento del Grupo: los de las unidades que cuelgan de él se actualizan solos
+      if (!camp.ownerUnitId && !camp.parentCampId) followed = await followParent(camp, before, transaction);
     });
+    if (followed.length)
+      void tellChildTeams(
+        req,
+        camp,
+        followed.map(({ child, changed }) => ({
+          child,
+          link: `/campamentos/${child.id}`,
+          body: `Tu campamento se actualizó solo: ${changed.join(', ')}.${changed.includes('fechas') ? ' Revisá el cronograma de la unidad: los días cambiaron.' : ''}`,
+        })),
+      );
     // Si se sumó una unidad de otra rama, se avisa a los referentes de esa rama (sin unidades era de Grupo: ya sabían)
     if (newUnitIds.some((u) => !oldUnitIds.includes(u))) {
       const oldBranches = oldUnitIds.length ? (await Unit.findAll({ where: { id: oldUnitIds }, attributes: ['branch'] })).map((u) => u.branch) : [...BRANCHES];

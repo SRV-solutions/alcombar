@@ -31,7 +31,13 @@ export function CampsPage() {
   const [creating, setCreating] = useState(false);
   const [modelDay, setModelDay] = useState(false);
   const [vehicle, setVehicle] = useState(false);
-  const q = useQuery({ queryKey: ['camps', year, status], queryFn: () => api.get<CampListItem[]>(`/camps${qs({ year, status })}`) });
+  // En vivo: si Jefatura cambia el campamento del Grupo, los de las unidades se ven actualizados sin recargar
+  const q = useQuery({
+    queryKey: ['camps', year, status],
+    queryFn: () => api.get<CampListItem[]>(`/camps${qs({ year, status })}`),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
   const createUnits = unitsWith('camps', 'create');
   const canCreate = createUnits === 'all' || createUnits.length > 0;
   const current = new Date().getFullYear();
@@ -45,8 +51,8 @@ export function CampsPage() {
             <Button variant="secondary" id="btn-model-day" onClick={() => setModelDay(true)} title="Los momentos que casi siempre están en un día de campamento">
               <CalendarClock /> Día modelo
             </Button>
-            <Button variant="secondary" id="btn-support-vehicle" onClick={() => setVehicle(true)} title="El auto de apoyo que sale en los permisos de acampe">
-              <Car /> Auto de apoyo
+            <Button variant="secondary" id="btn-support-vehicle" onClick={() => setVehicle(true)} title="Los autos de apoyo que salen en los permisos de acampe">
+              <Car /> Autos de apoyo
             </Button>
             <LinkButton to="/campamentos/lugares" variant="secondary">
               <MapPin /> Lugares de acampe
@@ -104,6 +110,7 @@ export function CampsPage() {
                     <strong>{c.name}</strong>
                     <div className="muted">
                       {CAMP_TYPE_LABELS[c.type]}
+                      {c.parentCampId ? ' · sigue al del Grupo' : ''}
                       {c.responsible ? ` · ${adultName(c.responsible)}` : ''}
                     </div>
                   </td>

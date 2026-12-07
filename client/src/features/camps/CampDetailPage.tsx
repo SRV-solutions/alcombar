@@ -29,6 +29,7 @@ import { CampProgramTab } from './CampProgramTab';
 import { CampPermitTab } from './CampPermitTab';
 import { CampTruckPanel } from './CampTruckPanel';
 import { CampCloneDialog } from './CampCloneDialog';
+import { CampFeedbackCard, useCampLive } from './CampFeedback';
 import { Stars } from './CampSitesPage';
 import type { CampDetail, LegajoRow } from './types';
 import '../accounting/accounting.css';
@@ -53,6 +54,8 @@ export function CampDetailPage() {
   const [cloning, setCloning] = useState(false);
   const { unitsWith } = useAuth();
   const q = useQuery({ queryKey: ['camp', id], queryFn: () => api.get<CampDetail>(`/camps/${id}`) });
+  // El de una unidad dentro del campamento del Grupo: lo que cambia Jefatura aparece solo
+  useCampLive(id, !!q.data?.parentCampId && ['borrador', 'aprobado'].includes(q.data.status));
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const c = q.data!;
@@ -197,6 +200,9 @@ function DataTab({ c }: { c: CampDetail }) {
               <dt>Es parte de</dt>
               <dd>
                 <Link to={`/campamentos/${c.parentCamp.id}`}>{c.parentCamp.name}</Link> <span className="muted">(campamento del Grupo)</span>
+                <div className="muted" style={{ fontSize: '0.85rem' }}>
+                  Sigue en vivo lo que cambie Jefatura en ese: fechas, lugar, transporte y grilla común (lo que la unidad cambió por su cuenta se respeta).
+                </div>
               </dd>
             </>
           ) : null}
@@ -243,6 +249,7 @@ function DataTab({ c }: { c: CampDetail }) {
         </dl>
       </Card>
       {!c.ownerUnitId ? <UnitCampsCard c={c} /> : null}
+      <CampFeedbackCard c={c} />
     </div>
   );
 }

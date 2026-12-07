@@ -467,20 +467,20 @@ export const HELP_INDEX: HelpEntry[] = [
     id: 'campamento-del-grupo',
     title: 'Campamento anual: el del Grupo y el de cada unidad',
     description:
-      'Jefatura crea el campamento del Grupo y arma la grilla común: qué unidad está de servicio cada día, el valor o testimonio del día y los momentos de todos (comidas, izado, arrío, celebración, silencio). Cada unidad arma su campamento dentro de ese («Armar el de mi unidad»): ahí van sus inscriptos, presupuesto, permiso y cronograma, y la grilla le aparece fija.',
+      'Jefatura crea el campamento del Grupo y arma la grilla común: qué unidad está de servicio cada día, el valor o testimonio del día y los momentos de todos (comidas, izado, arrío, celebración, silencio). Cada unidad arma su campamento dentro de ese («Armar el de mi unidad»): ahí van sus inscriptos, presupuesto, permiso y cronograma, y la grilla le aparece fija. Queda sincronizado en vivo: si Jefatura cambia las fechas, el lugar, el transporte o la grilla común, el de cada unidad se actualiza solo (lo que la unidad cambió por su cuenta se respeta) y a su equipo le llega un aviso en la campanita.',
     path: '/campamentos',
     section: 'Tesorería',
-    keywords: ['campamento anual', 'campamento largo', 'grilla', 'servicio', 'de servicio', 'jefatura', 'valor del día', 'testimonio', 'campamento del grupo'],
+    keywords: ['campamento anual', 'campamento largo', 'grilla', 'servicio', 'de servicio', 'jefatura', 'valor del día', 'testimonio', 'campamento del grupo', 'sincronizado', 'en vivo', 'sigue al del grupo'],
     show: can('camps', 'view'),
   },
   {
     id: 'cronograma-grilla',
     title: 'Cronograma del campamento en grilla (como la planilla)',
     description:
-      'En un campamento, pestaña Programa → «Grilla»: un día al lado del otro y las horas hacia abajo; cada momento ocupa lo que dura. Tocá un momento para cambiar la ficha REME, el responsable, los materiales, el día o el color; tocá un lugar vacío para agregar uno a esa hora. Con «Lista» volvés a la vista de antes.',
+      'En un campamento, pestaña Programa → «Grilla»: un día al lado del otro y las horas hacia abajo; cada momento ocupa lo que dura. Tocá un momento para cambiar la ficha REME, el responsable, los materiales, el día o el color; tocá un lugar vacío para agregar uno a esa hora. Con «Lista» volvés a la vista de antes. Más abajo, en «Fichas del campamento», tocá una ficha para abrirla.',
     path: '/campamentos',
     section: 'Tesorería',
-    keywords: ['grilla', 'cronograma', 'planilla', 'columnas', 'día al lado del otro', 'horarios', 'modificar momento', 'ficha reme'],
+    keywords: ['grilla', 'cronograma', 'planilla', 'columnas', 'día al lado del otro', 'horarios', 'modificar momento', 'ficha reme', 'fichas del campamento', 'abrir ficha'],
     show: can('camps', 'view'),
   },
   {
@@ -515,12 +515,22 @@ export const HELP_INDEX: HelpEntry[] = [
   },
   {
     id: 'auto-de-apoyo',
-    title: 'Auto de apoyo del Grupo',
+    title: 'Autos de apoyo del Grupo',
     description:
-      'Campamentos → «Auto de apoyo»: el vehículo de apoyo con su patente, marca y modelo. Lo carga Jefatura una vez y sale propuesto en cada Permiso de Acampe nuevo. Si un campamento usa otro, se cambia en su permiso; en uno ya empezado, «Usar este auto» lo trae.',
+      'Campamentos → «Autos de apoyo»: uno o varios, con patente, marca y modelo. Los carga Jefatura; los marcados «Sale propuesto» van solos en cada Permiso de Acampe nuevo. En el permiso de cada campamento se suman («Usar» o «Sumar» un auto del Grupo, «Otro vehículo»), se cambian o se sacan. La planilla tiene lugar para uno: el primero va ahí y todos juntos en una hoja anexa del PDF.',
     path: '/campamentos',
     section: 'Tesorería',
-    keywords: ['auto', 'vehículo', 'vehiculo', 'apoyo', 'patente', 'marca', 'modelo', 'permiso de acampe'],
+    keywords: ['auto', 'autos', 'vehículo', 'vehiculo', 'vehículos', 'apoyo', 'autos de apoyo', 'varios autos', 'patente', 'marca', 'modelo', 'permiso de acampe', 'hoja anexa'],
+    show: can('camps', 'view'),
+  },
+  {
+    id: 'aprendizajes-campamento',
+    title: 'Lo que aprendimos en cada campamento',
+    description:
+      'En el campamento → «Datos» → «Lo que aprendimos»: anotás lo que salió bien o lo que hay que mejorar («nos costó organizarnos»). Lo escribe cualquiera que ve el campamento, con su nombre. Abajo aparece lo de los campamentos anteriores de la unidad (o del Grupo) y del mismo lugar, para tenerlo a mano al armar el próximo.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['feedback', 'aprendizajes', 'lo que aprendimos', 'evaluación', 'evaluar', 'mejorar', 'salió bien', 'lecciones', 'nos costó', 'para la próxima'],
     show: can('camps', 'view'),
   },
   {

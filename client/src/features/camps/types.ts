@@ -1,4 +1,4 @@
-import type { Branch, CampModelItem, CampPermitValues, CampRubro, CampStatus, CampType, DocStatus, Meal, SignatureData } from '@shared';
+import type { Branch, CampModelItem, CampPermitTextKey, CampRubro, CampSupportVehicle, CampStatus, CampType, DocStatus, Meal, SignatureData } from '@shared';
 import type { UnitRef } from '../../lib/types';
 import type { MovementRow } from '../accounting/types';
 import type { AdultMini } from '../events/types';
@@ -187,7 +187,7 @@ export interface ModelDay {
 /** Permiso de Acampe: lo cargado a mano (o propuesto por la app) y lo que sale solo del campamento. */
 export interface CampPermit {
   saved: boolean;
-  values: Record<keyof CampPermitValues, string>;
+  values: Record<CampPermitTextKey, string> & { moreVehicles: CampSupportVehicle[] };
   /** Los datos del lugar se tomaron del permiso de este otro campamento en el mismo lugar. */
   copiedFrom: { id: string; name: string } | null;
   auto: {
@@ -225,6 +225,6 @@ export interface CampProgramItem {
 export interface CampProgram {
   units: { unit: UnitRef; canView: boolean; canEdit: boolean }[];
   days: { id: string; unitId: string; date: string; notes: string | null; items: CampProgramItem[] }[];
-  sheets: { id: string; code: string; name: string; date: string | null; status: string; unitId: string | null; inSchedule: boolean }[];
+  sheets: { id: string; code: string; name: string; date: string | null; status: string; unitId: string | null; inSchedule: boolean; canView: boolean }[];
   grid: CampGrid;
 }

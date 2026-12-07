@@ -5,7 +5,7 @@
  * Las firmas y la aprobación de las autoridades quedan en blanco: se firman después.
  */
 import PDFDocument from 'pdfkit';
-import { BRANCHES, dniDots, type Branch, type SignatureData } from '../shared';
+import { BRANCHES, dniDots, type Branch, type CampSupportVehicle, type SignatureData } from '../shared';
 import { asset, base, BLUE, centered, FONT, paragraph, put, rule, saacFooter, signature, when, widthOf, type Doc } from './authorizationPdf';
 
 export interface PermitPdfData {
@@ -20,6 +20,10 @@ export interface PermitPdfData {
   chiefName: string;
   chiefDni: string;
   v: Record<string, string>;
+  /** Los otros vehículos de apoyo (el primero está en `v`): van en una hoja anexa. */
+  moreVehicles?: CampSupportVehicle[];
+  /** Nombre y fechas del campamento, para el encabezado de la hoja anexa. */
+  campLine?: string;
   /** Firma en pantalla del Jefe/a de Campo (solo si sigue valiendo para estos datos). */
   signature?: SignatureData | null;
   /** Constancia de esa firma: va en una hoja aparte, para que la planilla quede igual a la oficial. */
@@ -226,7 +230,10 @@ function permitPage(doc: Doc, d: PermitPdfData) {
   // Vehículo de apoyo y patente, marca y modelo: dos rótulos por renglón
   const plateX = 520.4 - widthOf(doc, 'Patente: ', LABEL, FONT.b);
   const modelX = 518.7 - widthOf(doc, 'Modelo: ', LABEL, FONT.b);
-  field(doc, 'Vehículo de apoyo:', f.vehicle, RX, 417.8, plateX - 3);
+  // La planilla tiene lugar para un solo vehículo: si van más, el primero acá y todos en la hoja anexa
+  const more = d.moreVehicles?.length ?? 0;
+  const vehicleText = more ? `${f.vehicle || 'Vehículo'} +${more} (ver anexo)` : f.vehicle;
+  field(doc, 'Vehículo de apoyo:', vehicleText, RX, 417.8, plateX - 3);
   field(doc, 'Patente:', f.vehiclePlate, plateX, 417.8, RR);
   field(doc, 'Marca:', f.vehicleBrand, RX, 426.4, modelX - 3);
   field(doc, 'Modelo:', f.vehicleModel, modelX, 426.4, RR);
@@ -303,6 +310,38 @@ function permitPage(doc: Doc, d: PermitPdfData) {
   saacFooter(doc);
 }
 
+/** Hoja anexa con todos los vehículos de apoyo, cuando va más de uno (la planilla tiene lugar para uno solo). */
+function vehiclesPage(doc: Doc, d: PermitPdfData) {
+  if (!d.moreVehicles?.length) return;
+  const f = d.v;
+  const cars = [{ vehicle: f.vehicle, vehiclePlate: f.vehiclePlate, vehicleBrand: f.vehicleBrand, vehicleModel: f.vehicleModel }, ...d.moreVehicles];
+  doc.addPage({ size: [595.32, 841.92], margin: 0 });
+  centered(doc, 'ANEXO · VEHÍCULOS DE APOYO', 56, 13);
+  let y = paragraph(doc, `Permiso de Acampe${d.campLine ? ` · ${d.campLine}` : ''} · Grupo Scout ${d.group.name} (N° ${d.group.number})`, 80, { size: 9, pitch: 11.5, justify: false, draw: true });
+  y += 18;
+  const cols = [
+    { x: 70.9, w: 22, title: 'N°' },
+    { x: 92.9, w: 168, title: 'Vehículo de apoyo' },
+    { x: 260.9, w: 90, title: 'Patente' },
+    { x: 350.9, w: 100, title: 'Marca' },
+    { x: 450.9, w: 116, title: 'Modelo' },
+  ];
+  const right = 566.9;
+  const row = 17;
+  h(doc, 70.9, right, y, THICK);
+  cols.forEach((c) => label(doc, c.title, c.x + 4, y + 4.5));
+  y += row;
+  h(doc, 70.9, right, y, THICK);
+  cars.forEach((car, i) => {
+    const vals = [String(i + 1), car.vehicle, car.vehiclePlate, car.vehicleBrand, car.vehicleModel];
+    cols.forEach((c, j) => value(doc, vals[j] ?? '', c.x + 4, y + 4.5, c.x + c.w - 2));
+    y += row;
+    h(doc, 70.9, right, y);
+  });
+  const top = y - row * (cars.length + 1);
+  for (const x of [...cols.map((c) => c.x), right]) v(doc, x, top, y, x === 70.9 || x === right ? THICK : THIN);
+}
+
 /** Hoja aparte: quién firmó el permiso en pantalla, cuándo y su código de verificación. */
 function proofPage(doc: Doc, d: PermitPdfData) {
   const p = d.proof;
@@ -333,7 +372,7 @@ function proofPage(doc: Doc, d: PermitPdfData) {
   rule(doc, 70.9, 561.3, y + 1);
 }
 
-/** El Permiso de Acampe en PDF (una hoja; si está firmado en pantalla, una segunda con la constancia). */
+/** El Permiso de Acampe en PDF (una hoja; con más de un vehículo de apoyo, el anexo; si está firmado en pantalla, la constancia). */
 export function campPermitPdf(data: PermitPdfData, title: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ autoFirstPage: false, margin: 0, info: { Title: title, Author: 'ALCONBAR Gestión', Creator: 'ALCONBAR Gestión' } });
@@ -343,6 +382,7 @@ export function campPermitPdf(data: PermitPdfData, title: string): Promise<Buffe
     doc.on('error', reject);
     try {
       permitPage(doc, data);
+      vehiclesPage(doc, data);
       proofPage(doc, data);
       doc.end();
     } catch (e) {

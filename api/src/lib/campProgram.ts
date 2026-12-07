@@ -33,7 +33,7 @@ export async function campProgram(auth: PermissionSubject | undefined, camp: Cam
           model: MeetingItem,
           as: 'items',
           include: [
-            { model: ActivitySheet, as: 'sheet', attributes: ['id', 'code', 'name', 'status', 'durationMin'] },
+            { model: ActivitySheet, as: 'sheet', attributes: ['id', 'code', 'name', 'status', 'durationMin', 'date', 'unitId'] },
             { model: Adult, as: 'responsible', attributes: adultAttrs },
           ],
         },
@@ -47,8 +47,9 @@ export async function campProgram(auth: PermissionSubject | undefined, camp: Cam
   ]);
   const scheduled = new Set(programs.flatMap((p) => (p.items ?? []).map((i) => i.activitySheetId)).filter(Boolean));
   const linked = programs.flatMap((p) => (p.items ?? []).map((i) => i.sheet).filter((s): s is ActivitySheet => !!s));
-  // Fichas del campamento: las enlazadas al cronograma y las de la unidad con fecha dentro del campamento
-  const allSheets = [...new Map([...sheets, ...linked].map((s) => [s.id, s])).values()];
+  // Fichas del campamento: las enlazadas al cronograma y las de la unidad con fecha dentro del campamento (si está en
+  // las dos, vale la de la unidad, que viene completa)
+  const allSheets = [...new Map([...linked, ...sheets].map((s) => [s.id, s])).values()];
   return {
     units: units.map((u) => ({ unit: u, canView: can(auth, 'activities', 'view', u.id), canEdit: can(auth, 'activities', 'edit', u.id) })),
     days: programs.map((p) => ({
@@ -70,7 +71,17 @@ export async function campProgram(auth: PermissionSubject | undefined, camp: Cam
       })),
     })),
     sheets: allSheets
-      .map((s) => ({ id: s.id, code: s.code, name: s.name, date: s.date ?? null, status: s.status, unitId: s.unitId ?? null, inSchedule: scheduled.has(s.id) }))
+      .map((s) => ({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        date: s.date ?? null,
+        status: s.status,
+        unitId: s.unitId ?? null,
+        inSchedule: scheduled.has(s.id),
+        // Para ir a la ficha: el mismo permiso que pide su pantalla
+        canView: can(auth, 'activities', 'view', s.unitId ?? null),
+      }))
       .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.name.localeCompare(b.name)),
     grid,
   };

@@ -478,6 +478,26 @@ CampDay.init(
   { sequelize, tableName: 'camp_days', modelName: 'CampDay', paranoid: false },
 );
 
+/** Lo que aprendimos en un campamento: algo que salió bien o algo para mejorar, con quién lo escribió. */
+export class CampFeedback extends Model {
+  declare id: string;
+  declare campId: string;
+  declare userId: string | null;
+  declare kind: 'bien' | 'mejorar';
+  declare text: string;
+  declare createdAt: Date;
+  declare author?: User | null;
+}
+CampFeedback.init(
+  {
+    id,
+    kind: { type: STRING(12), allowNull: false, defaultValue: 'mejorar' },
+    text: { type: STRING(1000), allowNull: false },
+    ...ts,
+  },
+  { sequelize, tableName: 'camp_feedback', modelName: 'CampFeedback', paranoid: false },
+);
+
 /** Una cosa de la lista del camión (del inventario o escrita a mano) y cuántas van. */
 export class CampTruckLine extends Model {
   declare id: string;
@@ -699,6 +719,9 @@ Camp.hasMany(CampUnit, { as: 'campUnits', foreignKey: 'campId' });
 Camp.belongsTo(Camp, { as: 'parentCamp', foreignKey: 'parentCampId' });
 Camp.hasMany(Camp, { as: 'childCamps', foreignKey: 'parentCampId' });
 Camp.hasMany(CampDay, { as: 'days', foreignKey: 'campId' });
+Camp.hasMany(CampFeedback, { as: 'feedback', foreignKey: 'campId' });
+CampFeedback.belongsTo(Camp, { as: 'camp', foreignKey: 'campId' });
+CampFeedback.belongsTo(User, { as: 'author', foreignKey: 'userId' });
 Camp.hasMany(CampTruckLine, { as: 'truckLines', foreignKey: 'campId' });
 Camp.hasMany(CampTruckCheck, { as: 'truckChecks', foreignKey: 'campId' });
 CampTruckCheck.hasMany(CampTruckCount, { as: 'counts', foreignKey: 'checkId' });
