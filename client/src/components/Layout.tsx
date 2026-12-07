@@ -58,8 +58,8 @@ import { ThemeToggle } from './ThemeToggle';
 import { ReportProblemButton } from './ReportProblem';
 import { OpenOnPhoneButton } from './OpenOnPhone';
 import { PoweredBySrv } from './PoweredBy';
-import { NotificationBell } from './NotificationBell';
-import { useQuery } from '@tanstack/react-query';
+import { NotificationBell, useLiveNotifications } from './NotificationBell';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { installStackTables } from '../lib/stackTables';
 import './layout-extra.css';
@@ -174,18 +174,31 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
 
 export function Layout() {
   const { me, can, logout } = useAuth();
+  const qc = useQueryClient();
+  // En vivo: la campanita y los números del menú se actualizan solos mientras la app está a la vista
+  useLiveNotifications();
   const supportCount = useQuery({
     queryKey: ['support-count'],
     queryFn: () => api.get<{ open: number }>('/support/reports/count'),
     enabled: !!me?.isSuperadmin,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
   const registry = useQuery({
     queryKey: ['registry-summary'],
     queryFn: () => api.get<{ canSee: boolean; pending: number }>('/registry/summary'),
     enabled: !!me,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
+  // Si cambian las altas y bajas pendientes (las cargó o resolvió otra persona), la lista abierta también se actualiza
+  const pending = registry.data?.pending;
+  const lastPending = useRef(pending);
+  useEffect(() => {
+    if (pending === undefined) return;
+    if (lastPending.current !== undefined && lastPending.current !== pending) void qc.invalidateQueries({ queryKey: ['registry'] });
+    lastPending.current = pending;
+  }, [pending, qc]);
   // Comunidad Rover: qué le toca a esta cuenta (rover, educador de la Comunidad o colaborador de un proyecto)
   const rover = useRoverHome().data;
   const inCommunity = !!rover?.units.length;

@@ -792,10 +792,10 @@ export const HELP_INDEX: HelpEntry[] = [
     id: 'avisos',
     title: 'Los avisos (la campanita)',
     description:
-      'La campanita de arriba muestra lo que te toca: fichas y campamentos de tu rama, cambios de servicio, el temario del Consejo, altas y bajas. Tocando un aviso vas a lo que corresponde. También llegan por mail.',
+      'La campanita de arriba muestra lo que te toca: fichas y campamentos de tu rama, cambios de servicio, el temario del Consejo, altas y bajas. Llegan en vivo: con la app abierta, a los pocos segundos sale «Nuevo aviso» abajo y la pestaña muestra cuántos tenés sin leer, sin recargar. Tocando un aviso vas a lo que corresponde. También llegan por mail.',
     path: '/',
     section: 'Mi cuenta',
-    keywords: ['avisos', 'notificaciones', 'campanita', 'mails', 'me llegó un mail'],
+    keywords: ['avisos', 'notificaciones', 'campanita', 'mails', 'me llegó un mail', 'en vivo', 'nuevo aviso'],
     show: (c) => c.loggedIn,
   },
   {

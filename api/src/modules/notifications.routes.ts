@@ -22,10 +22,16 @@ notificationsRouter.get(
   }),
 );
 
+// La app la consulta cada pocos segundos (avisos en vivo): con el último sin leer muestra «Nuevo aviso: …» cuando llega uno
 notificationsRouter.get(
   '/count',
   ah(async (req, res) => {
-    res.json({ unread: await Notification.count({ where: { userId: req.user!.id, readAt: null } }) });
+    const where = { userId: req.user!.id, readAt: null };
+    const [unread, latest] = await Promise.all([
+      Notification.count({ where }),
+      Notification.findOne({ where, order: [['createdAt', 'DESC']], attributes: ['id', 'kind', 'title', 'createdAt'] }),
+    ]);
+    res.json({ unread, latest });
   }),
 );
 

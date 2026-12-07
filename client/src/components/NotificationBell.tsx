@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck, FileText, Mountain, Repeat, ScrollText, UserRoundCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useToast } from '../lib/toast';
 import './notifications.css';
 
 interface NotificationItem {
@@ -35,6 +36,55 @@ function timeAgo(iso: string) {
   return new Date(iso).toLocaleDateString('es-AR');
 }
 
+interface NotificationCount {
+  unread: number;
+  latest: Pick<NotificationItem, 'id' | 'kind' | 'title' | 'createdAt'> | null;
+}
+const COUNT_KEY = ['notifications-count'];
+const fetchCount = () => api.get<NotificationCount>('/notifications/count');
+const TITLE_COUNT = /^\(\d+\+?\) /;
+
+/**
+ * Avisos en vivo: con la app a la vista se consulta cada 15 segundos (y apenas se vuelve a la pestaña); en segundo
+ * plano, cada minuto. Cuando llega uno nuevo sale «Nuevo aviso: …», se actualiza la lista y el título de la pestaña
+ * muestra cuántos hay sin leer. Va una sola vez, en el Layout: la campanita está dos veces (celular y escritorio).
+ */
+export function useLiveNotifications() {
+  const { me } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const count = useQuery({
+    queryKey: COUNT_KEY,
+    queryFn: fetchCount,
+    enabled: !!me,
+    refetchInterval: () => (document.visibilityState === 'visible' ? 15_000 : 60_000),
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
+  });
+  const seen = useRef<{ id: string | null; unread: number } | null>(null);
+  useEffect(() => {
+    const d = count.data;
+    if (!d) return;
+    const before = seen.current;
+    seen.current = { id: d.latest?.id ?? null, unread: d.unread };
+    // La primera consulta no avisa nada: lo que ya estaba sin leer se ve en la campanita
+    if (!before || !d.latest || d.latest.id === before.id || d.unread <= before.unread) return;
+    const n = d.unread - before.unread;
+    toast.info(n > 1 ? `${n} avisos nuevos. El último: ${d.latest.title}` : `Nuevo aviso: ${d.latest.title}`);
+    void qc.invalidateQueries({ queryKey: ['notifications'] });
+    if (d.latest.kind === 'cruz_del_sur') {
+      void qc.invalidateQueries({ queryKey: ['registry'] });
+      void qc.invalidateQueries({ queryKey: ['registry-summary'] });
+    }
+  }, [count.data, qc, toast]);
+  const unread = count.data?.unread ?? 0;
+  useEffect(() => {
+    const base = document.title.replace(TITLE_COUNT, '');
+    document.title = unread ? `(${unread > 99 ? '99+' : unread}) ${base}` : base;
+  }, [unread]);
+  useEffect(() => () => void (document.title = document.title.replace(TITLE_COUNT, '')), []);
+}
+
 /** Campanita de avisos: altas y bajas para Cruz del Sur, fichas y campamentos de la rama de cada referente. */
 export function NotificationBell({ compact }: { compact?: boolean }) {
   const { me } = useAuth();
@@ -43,12 +93,8 @@ export function NotificationBell({ compact }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
-  const count = useQuery({
-    queryKey: ['notifications-count'],
-    queryFn: () => api.get<{ unread: number }>('/notifications/count'),
-    enabled: !!me,
-    refetchInterval: 60_000,
-  });
+  // La consulta cada pocos segundos la hace useLiveNotifications (una sola vez, en el Layout); acá solo se lee
+  const count = useQuery({ queryKey: COUNT_KEY, queryFn: fetchCount, enabled: !!me });
   const list = useQuery({
     queryKey: ['notifications'],
     queryFn: () => api.get<{ items: NotificationItem[]; unread: number }>('/notifications'),
