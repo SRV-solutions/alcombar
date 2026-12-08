@@ -69,6 +69,8 @@ export interface DeskData {
   };
   canManage: boolean;
   canEditMinute: boolean;
+  /** Solo el superadmin: borrar el Consejo y cualquier votación (para limpiar pruebas). */
+  canDelete: boolean;
   roll: RollRow[];
   quorum: Quorum;
   votes: CouncilVoteView[];

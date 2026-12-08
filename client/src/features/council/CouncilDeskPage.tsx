@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { CheckCircle2, Clock, FileText, KeyRound, Maximize2, Play, Plus, RefreshCw, Square, Trash2, Vote } from 'lucide-react';
 import { COUNCIL_WEIGHTING_LABELS, formatDate } from '@shared';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, ConfirmButton, Empty, ErrorBox, Loading, PageHeader, Tabs } from '../../components/ui';
-import { NewVoteDialog, PersonalCodeDialog, ProjectorView, voteUrl } from './CouncilDialogs';
+import { DeleteCouncilDialog, NewVoteDialog, PersonalCodeDialog, ProjectorView, voteUrl } from './CouncilDialogs';
 import { mmss, spaced, useRemaining, VoteResult } from './results';
 import type { CouncilVoteView, DeskData, Quorum, RollRow } from './types';
 import './council.css';
@@ -22,6 +22,7 @@ export function CouncilDeskPage() {
   const { minuteId } = useParams();
   const toast = useToast();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const key = ['council', minuteId];
   const q = useQuery({
     queryKey: key,
@@ -30,6 +31,7 @@ export function CouncilDeskPage() {
   });
   const [projector, setProjector] = useState(false);
   const [newVote, setNewVote] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [codeFor, setCodeFor] = useState<RollRow | null>(null);
   const [filter, setFilter] = useState<'todos' | 'presentes' | 'faltan'>('todos');
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,6 +106,11 @@ export function CouncilDeskPage() {
                   <FileText /> Pasar al acta
                 </ConfirmButton>
               ) : null}
+              {d.canDelete ? (
+                <Button variant="ghost" onClick={() => setDeleting(true)} id="cv-delete-btn">
+                  <Trash2 /> Borrar…
+                </Button>
+              ) : null}
             </>
           ) : null
         }
@@ -161,11 +168,11 @@ export function CouncilDeskPage() {
             Para votar hace falta quórum: faltan <strong>{d.quorum.needed - d.quorum.present}</strong> {d.quorum.needed - d.quorum.present === 1 ? 'presente' : 'presentes'}.
           </p>
         ) : null}
-        {openVote ? <LiveVote vote={openVote} present={d.quorum.present} serverNow={d.serverNow} manage={manage} busy={busy} act={act} /> : null}
+        {openVote ? <LiveVote vote={openVote} present={d.quorum.present} serverNow={d.serverNow} manage={manage} canDelete={d.canDelete} busy={busy} act={act} /> : null}
         {closedVotes.length ? (
           <div className="cv-closed">
             {closedVotes.map((v) => (
-              <ClosedVote key={v.id} vote={v} />
+              <ClosedVote key={v.id} vote={v} canDelete={d.canDelete} busy={busy} act={act} />
             ))}
           </div>
         ) : !openVote ? (
@@ -203,6 +210,18 @@ export function CouncilDeskPage() {
       {projector && m.sessionCode ? <ProjectorView code={m.sessionCode} present={d.quorum.present} members={d.quorum.members} needed={d.quorum.needed} onClose={() => setProjector(false)} /> : null}
       {newVote ? <NewVoteDialog data={d} onClose={() => setNewVote(false)} onDone={() => void refresh()} /> : null}
       {codeFor ? <PersonalCodeDialog minuteId={m.id} person={codeFor} onClose={() => setCodeFor(null)} onDone={() => void refresh()} /> : null}
+      {deleting ? (
+        <DeleteCouncilDialog
+          data={d}
+          onClose={() => setDeleting(false)}
+          onDone={(all) => {
+            setDeleting(false);
+            void qc.invalidateQueries({ queryKey: ['council'] });
+            void qc.invalidateQueries({ queryKey: ['library'] });
+            if (all) navigate('/consejo', { replace: true });
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -240,6 +259,7 @@ function LiveVote({
   present,
   serverNow,
   manage,
+  canDelete,
   busy,
   act,
 }: {
@@ -247,6 +267,7 @@ function LiveVote({
   present: number;
   serverNow: string;
   manage: boolean;
+  canDelete: boolean;
   busy: string | null;
   act: (id: string, fn: () => Promise<unknown>, ok?: string) => Promise<void>;
 }) {
@@ -286,6 +307,8 @@ function LiveVote({
             <ConfirmButton size="sm" variant="ghost" title="Borrar la votación" message="Nadie votó todavía: se borra como si no se hubiera abierto." confirmLabel="Borrar" onConfirm={() => act('delvote', () => api.del(`/council/votes/${vote.id}`), 'Votación borrada')}>
               <Trash2 /> Borrar
             </ConfirmButton>
+          ) : canDelete ? (
+            <DeleteVoteButton vote={vote} act={act} />
           ) : null}
         </div>
       ) : null}
@@ -293,11 +316,40 @@ function LiveVote({
   );
 }
 
-function ClosedVote({ vote }: { vote: CouncilVoteView }) {
+/** Solo el superadmin: borra una votación con sus votos (para limpiar pruebas). */
+function DeleteVoteButton({ vote, act }: { vote: CouncilVoteView; act: (id: string, fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
+  const n = vote.votersCount;
+  return (
+    <ConfirmButton
+      size="sm"
+      variant="ghost"
+      title="Borrar la votación"
+      message={`«${vote.title}» se borra con ${n === 1 ? 'su voto' : `sus ${n} votos`}, como si no se hubiera hecho. Si ya la habías pasado al acta, también se saca de ahí. No se puede deshacer.`}
+      confirmLabel="Borrar"
+      onConfirm={() => act(`delvote-${vote.id}`, () => api.del(`/council/votes/${vote.id}`), 'Votación borrada')}
+    >
+      <Trash2 /> Borrar
+    </ConfirmButton>
+  );
+}
+
+function ClosedVote({
+  vote,
+  canDelete,
+  act,
+}: {
+  vote: CouncilVoteView;
+  canDelete: boolean;
+  busy: string | null;
+  act: (id: string, fn: () => Promise<unknown>, ok?: string) => Promise<void>;
+}) {
   const named = !vote.anonymous && vote.voters?.length;
   return (
     <div className="cv-closed-item">
-      <div className="cv-live-title">{vote.title}</div>
+      <div className="cv-closed-head">
+        <div className="cv-live-title">{vote.title}</div>
+        {canDelete ? <DeleteVoteButton vote={vote} act={act} /> : null}
+      </div>
       {vote.description ? <p className="cv-desc">{vote.description}</p> : null}
       <VoteResult vote={vote} />
       {named ? (

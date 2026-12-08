@@ -30,6 +30,8 @@
 .cv-progress { display: grid; gap: 6px; margin-top: 12px; font-size: 0.93rem; }
 .cv-voted { margin: 8px 0 0; font-size: 0.88rem; }
 .cv-closed { display: grid; gap: 12px; }
+.cv-closed-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.cv-closed-head .btn { flex: none; margin: -4px -6px 0 0; }
 .cv-closed-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
 .cv-result { margin-top: 8px; }
 .cv-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

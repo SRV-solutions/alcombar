@@ -225,3 +225,71 @@ export function NewVoteDialog({ data, onClose, onDone }: { data: DeskData; onClo
     </Modal>
   );
 }
+
+/**
+ * Borrar un Consejo (solo el superadmin, para limpiar pruebas): la lista y las votaciones,
+ * o también el acta entera. No se puede deshacer.
+ */
+export function DeleteCouncilDialog({ data, onClose, onDone }: { data: DeskData; onClose: () => void; onDone: (all: boolean) => void }) {
+  const toast = useToast();
+  const m = data.minute;
+  const approved = m.status === 'aprobada';
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const present = data.roll.filter((p) => p.present).length;
+  const votes = data.votes.length;
+  const what = `${present} ${present === 1 ? 'presente' : 'presentes'} y ${votes} ${votes === 1 ? 'votación' : 'votaciones'}`;
+  const go = async () => {
+    setBusy(true);
+    try {
+      await api.del(`/council/${m.id}${all ? '?todo=1' : ''}`);
+      toast.ok(all ? 'Consejo y acta borrados' : 'Lista y votaciones borradas');
+      onDone(all);
+    } catch (e) {
+      toast.error(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Borrar el Consejo"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="danger" loading={busy} onClick={() => void go()} id="cv-delete-go">
+            <Trash2 /> {all ? 'Borrar todo' : 'Borrar lista y votaciones'}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack" id="cv-delete">
+        <p style={{ margin: 0 }}>
+          Es para limpiar pruebas. Este Consejo tiene {what}. <strong>No se puede deshacer</strong>, y lo que se borre deja de contar para el voto por asistencia.
+        </p>
+        <fieldset className="cv-weighting">
+          <legend>Qué se borra</legend>
+          <label className={!all ? 'on' : ''}>
+            <input type="radio" name="cv-delete-what" checked={!all} onChange={() => setAll(false)} />
+            <span>
+              <strong>La lista y las votaciones</strong>
+              <span className="muted">
+                El acta N° {m.number}/{m.year} queda, como si el Consejo no se hubiera abierto en la app. Si lo habías pasado al acta, se saca lo que se escribió ahí
+                {approved ? ' (salvo que el acta esté aprobada: esa no se toca)' : ''}.
+              </span>
+            </span>
+          </label>
+          <label className={all ? 'on' : ''} aria-disabled={approved}>
+            <input type="radio" name="cv-delete-what" checked={all} onChange={() => setAll(true)} disabled={approved} />
+            <span>
+              <strong>Todo, también el acta N° {m.number}/{m.year}</strong>
+              <span className="muted">{approved ? 'No se puede: el acta está aprobada.' : `«${m.title}» desaparece, con su orden del día y lo que tenga escrito.`}</span>
+            </span>
+          </label>
+        </fieldset>
+      </div>
+    </Modal>
+  );
+}

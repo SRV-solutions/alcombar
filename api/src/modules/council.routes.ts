@@ -223,6 +223,8 @@ const assertView = (req: Request) => {
 const assertManage = (req: Request) => {
   if (!canManage(req)) throw forbidden('Lo hace la mesa del Consejo (Jefatura de Grupo o Secretaría)');
 };
+/** Borrar Consejos y votaciones con votos es solo del superadmin (para limpiar pruebas). */
+const isSuper = (req: Request) => !!req.auth?.isSuperadmin;
 
 /** Los Consejos (cada uno es un acta), con cuántos vinieron y cuántas votaciones hubo. */
 councilRouter.get(
@@ -241,6 +243,7 @@ councilRouter.get(
     res.json({
       canManage: canManage(req),
       canCreateMinute: can(req.auth, 'documents', 'create'),
+      canDelete: isSuper(req),
       councils: minutes.map((m) => ({
         id: m.id,
         number: m.number,
@@ -293,6 +296,7 @@ councilRouter.get(
       },
       canManage: manage,
       canEditMinute: can(req.auth, 'documents', 'edit'),
+      canDelete: isSuper(req),
       roll: [...roll, ...extra].map((p) => {
         const r = byKey.get(p.key);
         return {
@@ -474,19 +478,106 @@ councilRouter.post(
   }),
 );
 
-/** Borrar una votación abierta por error: solo si nadie votó todavía. */
+/**
+ * Borrar una votación. La mesa la borra si nadie votó todavía (abierta por error).
+ * El superadmin borra cualquiera, con sus votos: es para limpiar pruebas.
+ */
 councilRouter.delete(
   '/votes/:voteId',
   ah(async (req, res) => {
     assertManage(req);
     const v = await loadVote(req.params.voteId);
-    if (await CouncilVoteVoter.count({ where: { voteId: v.id } })) throw badRequest('Ya votó alguien: no se puede borrar. Cerrala y abrí otra.');
-    await v.destroy();
+    const voters = await CouncilVoteVoter.count({ where: { voteId: v.id } });
+    if (voters && !isSuper(req)) throw badRequest('Ya votó alguien: no se puede borrar. Cerrala y abrí otra.');
+    const m = await loadMinute(v.minuteId);
+    await sequelize.transaction(async (transaction) => {
+      await v.destroy({ transaction }); // cascada: los votantes
+      await writeAudit({ action: 'delete', entity: 'CouncilVote', entityId: v.id, summary: `Votación borrada: «${v.title}» (${minuteLabel(m)}${voters ? `, con ${voters} ${voters === 1 ? 'voto' : 'votos'}` : ''})` }, transaction);
+    });
+    // Si ya estaba pasada al acta, se rehace ese pedazo sin la votación borrada.
+    if (m.status !== 'aprobada' && (m.content ?? '').includes(VOTES_MARK)) {
+      const { lines } = await minuteTexts(m);
+      await m.update({ content: withVotes(m.content, lines) });
+    }
     res.json({ ok: true });
   }),
 );
 
+/**
+ * Borrar un Consejo (solo el superadmin, para limpiar pruebas).
+ * Sin «todo»: se borran la lista, los códigos y las votaciones, y el acta queda como si el Consejo no se hubiera abierto en la app.
+ * Con «todo»: se borra también el acta, del todo (no queda en la papelera).
+ */
+councilRouter.delete(
+  '/:minuteId',
+  ah(async (req, res) => {
+    if (!isSuper(req)) throw forbidden('Borrar un Consejo lo hace el superadmin');
+    const m = await loadMinute(req.params.minuteId);
+    const all = req.query.todo === '1';
+    if (all && m.status === 'aprobada') throw badRequest('Un acta aprobada no se borra. Podés borrar solo la lista y las votaciones.');
+    const [present, votes] = await Promise.all([CouncilAttendance.count({ where: { minuteId: m.id } }), CouncilVote.count({ where: { minuteId: m.id } })]);
+    const what = `${minuteLabel(m)}: ${present} ${present === 1 ? 'presente' : 'presentes'}, ${votes} ${votes === 1 ? 'votación' : 'votaciones'}`;
+    await sequelize.transaction(async (transaction) => {
+      if (all) {
+        await m.destroy({ force: true, transaction }); // cascada: asistencia, votaciones y votantes
+        await writeAudit({ action: 'delete', entity: 'CouncilMinute', entityId: m.id, summary: `Consejo y acta borrados (${what})` }, transaction);
+        return;
+      }
+      await CouncilVote.destroy({ where: { minuteId: m.id }, transaction });
+      await CouncilAttendance.destroy({ where: { minuteId: m.id }, transaction });
+      const patch: Partial<Pick<CouncilMinute, 'sessionStatus' | 'sessionCode' | 'sessionOpenedAt' | 'sessionClosedAt' | 'attendees' | 'content'>> = {
+        sessionStatus: null,
+        sessionCode: null,
+        sessionOpenedAt: null,
+        sessionClosedAt: null,
+      };
+      // Lo que «Pasar al acta» escribió, se saca (si el acta no está aprobada).
+      if (m.status !== 'aprobada') {
+        if ((m.content ?? '').includes(VOTES_MARK)) patch.content = withVotes(m.content, []);
+        if (GENERATED_ATTENDEES.test(m.attendees ?? '')) patch.attendees = null;
+      }
+      await m.update(patch, { transaction });
+      await writeAudit({ action: 'update', entity: 'CouncilMinute', entityId: m.id, summary: `Lista y votaciones del Consejo borradas (${what})` }, transaction);
+    });
+    res.json({ ok: true, deleted: all ? 'todo' : 'lista' });
+  }),
+);
+
 const VOTES_MARK = 'Votaciones del Consejo (registradas en ALCONBAR):';
+/** El texto que «Pasar al acta» pone en «Asistentes». */
+const GENERATED_ATTENDEES = /^Presentes: \d+ de \d+ integrantes \(quórum: \d+\)/;
+
+/** Agrega (o reemplaza) al final del acta el bloque de las votaciones. Sin votaciones, lo saca. */
+function withVotes(content: string | null, lines: string[]) {
+  const before = (content ?? '').split(VOTES_MARK)[0].trimEnd();
+  return lines.length ? [before, '', VOTES_MARK, ...lines].join('\n').trim() : before || null;
+}
+
+/** Lo que va al acta: la lista de presentes con el quórum y una línea por votación cerrada. */
+async function minuteTexts(m: CouncilMinute) {
+  const [roll, rows, votes] = await Promise.all([
+    councilRoll(m.date),
+    CouncilAttendance.findAll({ where: { minuteId: m.id } }),
+    CouncilVote.findAll({ where: { minuteId: m.id, status: 'cerrada' }, include: [{ model: CouncilVoteVoter, as: 'voters' }], order: [['openedAt', 'ASC']] }),
+  ]);
+  const present = new Set(rows.map(personKey));
+  const people = [...roll, ...(await outsiders(rows, roll))].filter((p) => present.has(p.key));
+  const groups = new Map<string, string[]>();
+  for (const p of people) groups.set(p.group, [...(groups.get(p.group) ?? []), p.name]);
+  const q = quorumOf(roll, present);
+  const attendees = [
+    `Presentes: ${q.present} de ${q.members} integrantes (quórum: ${q.needed}) — ${q.reached ? 'hubo quórum' : 'no hubo quórum'}.`,
+    ...[...groups.entries()].map(([g, names]) => `${g}: ${names.join(', ')}.`),
+  ].join('\n');
+  const names = new Map(people.map((p) => [p.key, p.name]));
+  const lines = votes.map((raw) => {
+    const v = voteView(raw, names);
+    const how = `${v.anonymous ? 'secreta' : 'a la vista'}; ${lowerFirst(COUNCIL_WEIGHTING_LABELS[v.weighting])}`;
+    const who = !v.anonymous && v.voters?.length ? `\n  Votos: ${v.voters.map((x) => `${x.name}: ${v.options.find((o) => o.key === x.choice)?.label ?? '—'}${v.weighting === 'asistencia' ? ` (${x.weight})` : ''}`).join('; ')}.` : '';
+    return `• ${v.title} (${how}). Votaron ${v.votersCount} de ${v.presentCount} presentes. ${resultLine(v)}.${who}`;
+  });
+  return { attendees, lines, q };
+}
 
 /** Pasa al acta la lista de presentes y los resultados de las votaciones. */
 councilRouter.post(
@@ -497,30 +588,8 @@ councilRouter.post(
     const m = await loadMinute(req.params.minuteId);
     if (m.status === 'aprobada') throw badRequest('El acta ya está aprobada');
     await settleVotes();
-    const [roll, rows, votes] = await Promise.all([
-      councilRoll(m.date),
-      CouncilAttendance.findAll({ where: { minuteId: m.id } }),
-      CouncilVote.findAll({ where: { minuteId: m.id, status: 'cerrada' }, include: [{ model: CouncilVoteVoter, as: 'voters' }], order: [['openedAt', 'ASC']] }),
-    ]);
-    const present = new Set(rows.map(personKey));
-    const people = [...roll, ...(await outsiders(rows, roll))].filter((p) => present.has(p.key));
-    const groups = new Map<string, string[]>();
-    for (const p of people) groups.set(p.group, [...(groups.get(p.group) ?? []), p.name]);
-    const q = quorumOf(roll, present);
-    const attendees = [
-      `Presentes: ${q.present} de ${q.members} integrantes (quórum: ${q.needed}) — ${q.reached ? 'hubo quórum' : 'no hubo quórum'}.`,
-      ...[...groups.entries()].map(([g, names]) => `${g}: ${names.join(', ')}.`),
-    ].join('\n');
-    const names = new Map(people.map((p) => [p.key, p.name]));
-    const lines = votes.map((raw) => {
-      const v = voteView(raw, names);
-      const how = `${v.anonymous ? 'secreta' : 'a la vista'}; ${lowerFirst(COUNCIL_WEIGHTING_LABELS[v.weighting])}`;
-      const who = !v.anonymous && v.voters?.length ? `\n  Votos: ${v.voters.map((x) => `${x.name}: ${v.options.find((o) => o.key === x.choice)?.label ?? '—'}${v.weighting === 'asistencia' ? ` (${x.weight})` : ''}`).join('; ')}.` : '';
-      return `• ${v.title} (${how}). Votaron ${v.votersCount} de ${v.presentCount} presentes. ${resultLine(v)}.${who}`;
-    });
-    const before = (m.content ?? '').split(VOTES_MARK)[0].trimEnd();
-    const content = lines.length ? [before, '', VOTES_MARK, ...lines].join('\n').trim() : before || null;
-    await m.update({ attendees, content });
+    const { attendees, lines, q } = await minuteTexts(m);
+    await m.update({ attendees, content: withVotes(m.content, lines) });
     await writeAudit({ action: 'update', entity: 'CouncilMinute', entityId: m.id, summary: `Lista y votaciones pasadas al ${minuteLabel(m)}` });
     res.json({ ok: true, votes: lines.length, present: q.present });
   }),
