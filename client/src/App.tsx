@@ -44,6 +44,9 @@ import { AdultFormPage } from './features/adults/AdultFormPage';
 import { UsersPage } from './features/admin/UsersPage';
 import { TotemPreview } from './components/TotemPreview';
 import { CouncilAgendaPage } from './features/library/CouncilAgendaPage';
+import { CouncilListPage } from './features/council/CouncilListPage';
+import { CouncilDeskPage } from './features/council/CouncilDeskPage';
+import { VoteRoomPage } from './features/council/VoteRoomPage';
 import { RolesPage } from './features/admin/RolesPage';
 import { AuditPage } from './features/admin/AuditPage';
 import { CatalogsPage } from './features/admin/CatalogsPage';
@@ -81,6 +84,9 @@ export function App() {
       <Route path="/definir-clave" element={<SetPasswordPage />} />
       <Route path="/qr" element={<QrLoginPage />} />
       <Route path="/olvide-clave" element={<ForgotPasswordPage />} />
+      {/* Sala de votación del Consejo: con la cuenta o con el código personal que da la mesa (sin cuenta) */}
+      <Route path="/votar" element={<VoteRoomPage />} />
+      <Route path="/votar/:minuteId" element={<VoteRoomPage />} />
       <Route
         element={
           <RequireAuth>
@@ -116,6 +122,8 @@ export function App() {
         <Route path="inventario/*" element={<Guard perm={['inventory', 'view']}><InventoryRoutes /></Guard>} />
         <Route path="calendario/*" element={<Guard perm={['calendar', 'view']}><CalendarRoutes /></Guard>} />
         <Route path="actas/*" element={<Guard perm={['documents', 'view']}><LibraryRoutes /></Guard>} />
+        <Route path="consejo" element={<Guard perm={['council', 'view']}><CouncilListPage /></Guard>} />
+        <Route path="consejo/mesa/:minuteId" element={<Guard perm={['council', 'view']}><CouncilDeskPage /></Guard>} />
         <Route path="consejo/:id" element={<CouncilAgendaPage />} />
 
         {/* Comunidad Rover: el propio módulo decide qué ve cada uno (rover, educador o colaborador) */}

@@ -30,7 +30,7 @@ libraryRouter.get(
     if (req.query.status) where.status = String(req.query.status);
     const list = await CouncilMinute.findAll({
       where,
-      attributes: ['id', 'number', 'year', 'date', 'kind', 'title', 'status', 'driveUrl', 'approvedAt', 'createdAt'],
+      attributes: ['id', 'number', 'year', 'date', 'kind', 'title', 'status', 'driveUrl', 'approvedAt', 'createdAt', 'sessionStatus'],
       order: [['date', 'DESC'], ['number', 'DESC']],
     });
     res.json(list);
@@ -44,7 +44,9 @@ libraryRouter.get(
     const m = await CouncilMinute.findByPk(req.params.id, { include: [{ model: User, as: 'createdBy', attributes: ['id', 'name'] }] });
     if (!m) throw notFound();
     const sentBy = m.agendaSentByUserId ? await User.findByPk(m.agendaSentByUserId, { attributes: ['id', 'name'] }) : null;
-    res.json({ ...m.toJSON(), agendaSentBy: sentBy, canSendAgenda: await isJefaturaUser(req.user!.id, req.auth!.isSuperadmin) });
+    // El código del Consejo en vivo lo ve solo la mesa, en su pantalla
+    const { sessionCode: _code, ...minute } = m.toJSON();
+    res.json({ ...minute, agendaSentBy: sentBy, canSendAgenda: await isJefaturaUser(req.user!.id, req.auth!.isSuperadmin) });
   }),
 );
 

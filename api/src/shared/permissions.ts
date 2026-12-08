@@ -136,6 +136,14 @@ export const MODULES = {
     unitScoped: false,
     description: 'Actas del Consejo de Grupo y repositorio de documentos (enlaces al Drive).',
   },
+  council: {
+    label: 'Consejo de Grupo',
+    section: 'Grupo',
+    actions: ['view', 'edit'],
+    unitScoped: false,
+    description:
+      'Lista de cada Consejo, quórum y votaciones desde la app. Ver = la asistencia y los resultados. Editar = conducir la mesa: abrir el Consejo, tomar lista, dar códigos y abrir votaciones. Votan los presentes (adultos con cargo y representantes juveniles) aunque no tengan este permiso.',
+  },
 } as const satisfies Record<string, ModuleInfo>;
 
 export type ModuleKey = keyof typeof MODULES;
@@ -232,6 +240,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'inventory:view',
       ...all('calendar'),
       ...all('documents'),
+      ...all('council'),
     ],
   },
   {
@@ -286,6 +295,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'calendar:edit@unit',
       'calendar:delete@unit',
       'documents:view',
+      'council:view',
     ],
   },
   {
@@ -320,6 +330,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'calendar:create@unit',
       'calendar:edit@unit',
       'documents:view',
+      'council:view',
     ],
   },
   {
@@ -342,6 +353,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'camps:edit',
       'calendar:view',
       'documents:view',
+      'council:view',
     ],
   },
   {
@@ -375,6 +387,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'camps:view',
       ...all('calendar'),
       ...all('documents'),
+      ...all('council'),
     ],
   },
   {
@@ -394,6 +407,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'camps:view@unit',
       'calendar:view',
       'documents:view',
+      'council:view',
     ],
   },
   {
@@ -416,6 +430,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       'camps:view',
       'calendar:view',
       'documents:view',
+      'council:view',
     ],
   },
   {
@@ -423,7 +438,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
     name: 'Intendencia',
     scope: 'group',
     description: 'Gestiona inventario y préstamos.',
-    permissions: ['group:view', 'adults:view', ...all('inventory'), 'camps:view', 'calendar:view', 'documents:view'],
+    permissions: ['group:view', 'adults:view', ...all('inventory'), 'camps:view', 'calendar:view', 'documents:view', 'council:view'],
   },
   {
     key: 'consulta',

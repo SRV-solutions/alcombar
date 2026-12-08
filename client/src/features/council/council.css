@@ -1,0 +1,135 @@
+/* ---- Consejo de Grupo: la mesa ---- */
+.cv-intro { margin-bottom: 16px; }
+.cv-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+.cv-top.single { grid-template-columns: minmax(0, 1fr); }
+.cv-top > .card { margin: 0; }
+@media (max-width: 860px) { .cv-top { grid-template-columns: minmax(0, 1fr); } }
+.cv-checkin { display: flex; gap: 16px; align-items: flex-start; }
+.cv-qr { flex: none; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: zoom-in; line-height: 0; }
+.cv-code { font-size: 2.1rem; font-weight: 800; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; color: var(--link); line-height: 1.1; }
+@media (max-width: 520px) { .cv-checkin { flex-direction: column; align-items: center; text-align: center; } }
+
+.cv-quorum { display: grid; gap: 10px; }
+.cv-quorum-num { display: flex; align-items: baseline; gap: 8px; }
+.cv-quorum-num strong { font-size: 2.4rem; line-height: 1; color: var(--link); }
+.cv-meter { position: relative; height: 10px; border-radius: 6px; background: var(--neutral-soft); overflow: visible; }
+.cv-meter span { display: block; height: 100%; border-radius: 6px; background: var(--warn); transition: width 0.3s; }
+.cv-meter span.ok { background: var(--ok); }
+.cv-meter i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); opacity: 0.55; }
+.cv-quorum .badge { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+
+.cv-hint { margin: 0 0 12px; color: var(--warn); }
+.cv-live { border: 2px solid var(--ok); border-radius: 12px; padding: 14px 16px; background: var(--ok-soft); margin-bottom: 14px; }
+.cv-live-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.cv-live-title { font-weight: 750; font-size: 1.05rem; }
+.cv-meta { font-size: 0.86rem; margin-top: 2px; }
+.cv-desc { margin: 6px 0 0; white-space: pre-wrap; }
+.cv-clock { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 1.35rem; font-variant-numeric: tabular-nums; color: var(--ok); white-space: nowrap; }
+.cv-clock svg { width: 20px; height: 20px; }
+.cv-clock.soon { color: var(--danger); }
+.cv-progress { display: grid; gap: 6px; margin-top: 12px; font-size: 0.93rem; }
+.cv-voted { margin: 8px 0 0; font-size: 0.88rem; }
+.cv-closed { display: grid; gap: 12px; }
+.cv-closed-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
+.cv-result { margin-top: 8px; }
+.cv-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cv-bar-head { display: flex; justify-content: space-between; gap: 10px; font-size: 0.93rem; }
+.cv-bar-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.cv-bar-label svg { width: 16px; height: 16px; color: var(--gold, #b8860b); }
+.cv-bar-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cv-bar { height: 8px; border-radius: 5px; background: var(--neutral-soft); overflow: hidden; margin-top: 3px; }
+.cv-bar span { display: block; height: 100%; background: var(--neutral-text); opacity: 0.45; border-radius: 5px; }
+.cv-bars li.lead .cv-bar span { background: var(--link); opacity: 1; }
+.cv-result-foot { margin: 8px 0 0; font-size: 0.85rem; }
+.cv-tie { color: var(--warn); }
+.cv-who { margin-top: 8px; font-size: 0.92rem; }
+.cv-who summary { cursor: pointer; color: var(--link); font-weight: 600; }
+.cv-who li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--border-soft); }
+
+.cv-roll section + section { margin-top: 14px; }
+.cv-roll h3 { margin: 0 0 6px; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.cv-roll li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border-soft); }
+.cv-roll li.here { background: var(--ok-soft); }
+.cv-person { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.cv-person input { width: 20px; height: 20px; flex: none; accent-color: var(--ok); }
+.cv-person-text { display: grid; min-width: 0; }
+.cv-person-name { font-weight: 600; }
+.cv-person-text .muted { font-size: 0.82rem; }
+.cv-person-side { display: flex; align-items: center; gap: 8px; flex: none; }
+.cv-attended { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.cv-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-strong); flex: none; }
+.cv-dot.on { background: var(--ok); border-color: var(--ok); }
+.cv-foot { font-size: 0.85rem; margin: 12px 0 0; }
+@media (max-width: 560px) {
+  .cv-roll li { flex-wrap: wrap; }
+  .cv-person-side { width: 100%; justify-content: space-between; padding-left: 30px; }
+}
+
+/* Nueva votación */
+.cv-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cv-kind button, .cv-weighting label { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 2px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.cv-kind button span { font-size: 0.85rem; color: var(--muted); }
+.cv-kind button.on, .cv-weighting label.on { border-color: var(--link); background: var(--surface-2); }
+.cv-options { display: grid; gap: 6px; }
+.cv-option-row { display: flex; gap: 6px; align-items: center; }
+.cv-weighting { border: 0; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
+.cv-weighting legend { font-weight: 600; margin-bottom: 6px; font-size: 0.92rem; }
+.cv-weighting label { grid-template-columns: auto 1fr; align-items: start; gap: 10px; }
+.cv-weighting label > span { display: grid; gap: 2px; }
+.cv-weighting .muted { font-size: 0.85rem; }
+@media (max-width: 520px) { .cv-kind { grid-template-columns: 1fr; } }
+
+/* Código personal */
+.cv-personal { display: flex; gap: 16px; align-items: center; }
+.cv-personal svg { flex: none; border-radius: 8px; }
+.cv-personal-code { font-size: 2.4rem; font-weight: 800; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; color: var(--link); }
+@media (max-width: 520px) { .cv-personal { flex-direction: column; text-align: center; } }
+
+/* QR en grande */
+.cv-projector { position: fixed; inset: 0; z-index: 400; background: #fff; color: #1b1412; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 16px; }
+.cv-projector h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 2.4rem); text-align: center; }
+.cv-projector-close { position: absolute; top: 14px; right: 14px; color: #1b1412; }
+.cv-projector-body { display: flex; align-items: center; gap: 4vw; flex-wrap: wrap; justify-content: center; }
+.cv-projector-qr { width: min(62vh, 80vw) !important; height: auto !important; }
+.cv-projector-side { font-size: clamp(1rem, 2vw, 1.5rem); max-width: 520px; }
+.cv-projector-side p { margin: 0 0 8px; }
+.cv-projector-url { font-weight: 700; font-size: 1.2em; }
+.cv-projector-code { white-space: nowrap; font-size: clamp(2.4rem, 6vw, 5.5rem); font-weight: 900; letter-spacing: 0.1em; line-height: 1.1; color: #7a1f2b; }
+.cv-projector-count { margin-top: 18px !important; }
+
+/* Lista de Consejos */
+.cv-live-banner { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; text-decoration: none; margin-bottom: 16px; }
+.cv-list li a { display: flex; align-items: center; gap: 14px; padding: 12px 18px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--border-soft); }
+.cv-list li a:hover { background: var(--surface-hover); }
+.cv-list-date { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--link); width: 92px; flex: none; }
+.cv-list-main { display: grid; flex: 1; min-width: 0; }
+.cv-list-main .muted { font-size: 0.86rem; }
+
+/* ---- La sala (celular) ---- */
+.cv-room { display: grid; gap: 14px; }
+.cv-room-title { font-size: 1.25rem; margin: 0; }
+.cv-code-input { font-size: 1.6rem !important; letter-spacing: 0.15em; text-align: center; text-transform: uppercase; font-weight: 700; }
+.cv-or { text-align: center; color: var(--muted); font-size: 0.9rem; }
+.cv-room-foot { text-align: center; margin: 4px 0 0; font-size: 0.9rem; }
+.cv-me { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--ok-soft); color: var(--ok); }
+.cv-me svg { flex: none; width: 22px; height: 22px; }
+.cv-me span { color: var(--text); }
+.cv-room-quorum { margin: -4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.cv-wait { display: flex; gap: 10px; align-items: center; padding: 14px; border: 1px dashed var(--border-strong); border-radius: 12px; color: var(--muted); }
+.cv-wait svg { flex: none; }
+.cv-ballot { border: 2px solid var(--link); border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
+.cv-ballot-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.cv-ballot-kind { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+.cv-ballot-title { margin: 0; font-size: 1.2rem; }
+.cv-weight { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); font-size: 0.92rem; }
+.cv-choices { display: grid; gap: 8px; }
+.cv-choice { min-height: 54px; padding: 10px 14px; border-radius: 12px; border: 2px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-weight: 650; font-size: 1.05rem; text-align: left; cursor: pointer; }
+.cv-choice.on { border-color: var(--link); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--link); }
+.cv-choice:disabled { opacity: 0.6; }
+.cv-done { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 10px; background: var(--ok-soft); }
+.cv-done > svg { color: var(--ok); flex: none; width: 24px; height: 24px; }
+.cv-small { font-size: 0.85rem; margin: 0; }
+.cv-room-results h2 { font-size: 1.05rem; margin: 6px 0 8px; }
+.cv-room-results { display: grid; gap: 10px; }
+.cv-code-btn-quiet { opacity: 0.55; }
+.cv-code-btn-quiet:hover, .cv-code-btn-quiet:focus-visible { opacity: 1; }

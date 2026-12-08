@@ -226,6 +226,11 @@ export class CouncilMinute extends Model<InferAttributes<CouncilMinute>, InferCr
   declare agendaSentAt: CreationOptional<Date | null>;
   declare agendaSentByUserId: CreationOptional<string | null>;
   declare agendaMessage: CreationOptional<string | null>;
+  /** El Consejo en vivo (lista y votaciones): abierta mientras se sesiona, con el código para dar el presente. */
+  declare sessionStatus: CreationOptional<string | null>;
+  declare sessionCode: CreationOptional<string | null>;
+  declare sessionOpenedAt: CreationOptional<Date | null>;
+  declare sessionClosedAt: CreationOptional<Date | null>;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
   declare deletedAt: CreationOptional<Date | null>;
@@ -247,6 +252,10 @@ CouncilMinute.init(
     agendaSentAt: DATE,
     agendaSentByUserId: UUID,
     agendaMessage: TEXT,
+    sessionStatus: STRING(10),
+    sessionCode: STRING(8),
+    sessionOpenedAt: DATE,
+    sessionClosedAt: DATE,
     createdAt: DATE,
     updatedAt: DATE,
     deletedAt: DATE,

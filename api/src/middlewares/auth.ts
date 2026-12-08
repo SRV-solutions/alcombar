@@ -43,6 +43,32 @@ export const authenticate = ah(async (req, _res, next) => {
   next();
 });
 
+/**
+ * Para pantallas que también se usan sin cuenta (votar en el Consejo con un código): si hay una sesión válida carga
+ * usuario y permisos; si no, sigue sin usuario. Si la sesión venció, pide renovarla (el cliente lo hace solo), salvo
+ * que `unlessHeader` venga en el pedido (ese celular ya se identificó de otra forma).
+ */
+export function optionalAuthenticate(unlessHeader?: string) {
+  return ah(async (req, _res, next) => {
+    const token = req.cookies?.[ACCESS_COOKIE];
+    if (!token) return next();
+    let payload: AccessPayload;
+    try {
+      payload = jwt.verify(token, config.jwtSecret) as AccessPayload;
+    } catch (e) {
+      if ((e as Error)?.name === 'TokenExpiredError' && !(unlessHeader && req.get(unlessHeader))) throw unauthorized('Sesión vencida', 'token_expired');
+      return next();
+    }
+    const [user, session] = await Promise.all([User.findByPk(payload.sub), Session.findByPk(payload.sid)]);
+    if (!session || (session.revokedAt && !session.replacedById) || !user || !user.active || user.mustChangePassword) return next();
+    req.user = user;
+    req.sessionId = session.id;
+    req.auth = await loadSubject(user.id, user.adultId ?? null);
+    currentContext().userId = user.id;
+    next();
+  });
+}
+
 type UnitResolver = (req: Request) => Promise<string | null | undefined>;
 
 /**

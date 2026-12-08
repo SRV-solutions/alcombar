@@ -15,3 +15,4 @@ export * from './totems';
 export * from './operations';
 export * from './support';
 export * from './cargos';
+export * from './council';

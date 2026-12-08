@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, ExternalLink, Pencil, Printer, Send, Trash2 } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Pencil, Printer, Send, Trash2, Vote } from 'lucide-react';
 import { formatDate } from '@shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
-import { Badge, Button, Card, ConfirmButton, ErrorBox, Loading, PageHeader } from '../../components/ui';
+import { Badge, Button, Card, ConfirmButton, ErrorBox, LinkButton, Loading, PageHeader } from '../../components/ui';
 import { MinuteDialog } from './Dialogs';
 import { SendAgendaDialog } from './SendAgendaDialog';
 import { kindLabel, minuteNumber, statusLabel, type Minute } from './types';
@@ -59,6 +59,11 @@ export function MinuteDetailPage() {
         }
         actions={
           <>
+            {can('council', 'view') ? (
+              <LinkButton to={`/consejo/mesa/${m.id}`} variant={m.sessionStatus === 'abierta' ? 'primary' : 'secondary'}>
+                <Vote /> {m.sessionStatus === 'abierta' ? 'Consejo en curso' : 'Lista y votaciones'}
+              </LinkButton>
+            ) : null}
             {m.driveUrl ? (
               <a className="btn btn-secondary" href={m.driveUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLink /> Abrir en el Drive

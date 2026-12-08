@@ -31,6 +31,7 @@ import { saturdaysRouter } from './modules/saturdays.routes';
 import { authorizationsRouter } from './modules/authorizations.routes';
 import { adultAttendanceRouter } from './modules/adultAttendance.routes';
 import { roversRouter } from './modules/rovers.routes';
+import { councilRoomRouter, councilRouter } from './modules/council.routes';
 
 export function createApp() {
   const app = express();
@@ -46,6 +47,8 @@ export function createApp() {
   const api = express.Router();
   api.get('/health', (_req, res) => res.json({ ok: true }));
   api.use('/auth', authRouter);
+  // Sala de votación del Consejo: también entra quien no tiene cuenta, con el código personal que le da la mesa
+  api.use('/council-room', councilRoomRouter);
   api.use(authenticate);
   api.use('/users', usersRouter);
   api.use('/roles', rolesRouter);
@@ -74,6 +77,7 @@ export function createApp() {
   api.use('/authorizations', authorizationsRouter);
   api.use('/adult-attendance', adultAttendanceRouter);
   api.use('/rovers', roversRouter);
+  api.use('/council', councilRouter);
   app.use('/api/v1', api);
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Ruta inexistente' }));

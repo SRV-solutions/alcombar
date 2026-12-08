@@ -11,6 +11,8 @@ export interface MinuteRow {
   driveUrl: string | null;
   approvedAt: string | null;
   createdAt: string;
+  /** El Consejo en vivo (lista y votaciones en la app). */
+  sessionStatus?: 'abierta' | 'cerrada' | null;
 }
 export interface Minute extends MinuteRow {
   attendees: string | null;

@@ -739,6 +739,26 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('calendar', 'create'),
   },
   {
+    id: 'consejo-en-vivo',
+    title: 'Consejo de Grupo: lista, quórum y votaciones',
+    description:
+      'La mesa abre el Consejo y aparece un QR: los integrantes (adultos con cargo y representantes juveniles) lo escanean y quedan presentes. Con quórum (la mitad más uno) se vota desde el celular: secreta o a la vista, con todos los votos iguales o con más peso para quien vino a más Consejos.',
+    path: '/consejo',
+    section: 'Grupo',
+    keywords: ['consejo de grupo', 'votación', 'votar', 'quórum', 'quorum', 'lista', 'presentes', 'asistencia al consejo', 'elección', 'jefe de grupo', 'voto secreto', 'qr'],
+    show: can('council', 'view'),
+  },
+  {
+    id: 'votar-en-el-consejo',
+    title: 'Votar en el Consejo',
+    description:
+      'Escaneá el QR de la pantalla de la mesa (o entrá a /votar y poné el código de 6 letras) y quedás presente. Si no tenés cuenta, la mesa te da un código personal de 6 números. Cuando abren una votación aparece sola: elegís y confirmás; no se puede cambiar.',
+    path: '/votar',
+    section: 'Grupo',
+    keywords: ['votar', 'votación', 'consejo', 'código', 'qr', 'presente', 'sala'],
+    show: (c) => c.loggedIn,
+  },
+  {
     id: 'actas',
     title: 'Actas del Consejo de Grupo',
     description: 'Actas numeradas por año: asistentes, orden del día y decisiones. Se aprueban, se imprimen con firmas y pueden enlazar al Drive.',

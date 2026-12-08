@@ -46,6 +46,8 @@ import {
   FolderKanban,
   Gavel,
   BookOpen,
+  Handshake,
+  Vote,
 } from 'lucide-react';
 import type { Action, ModuleKey } from '@shared';
 import { useAuth } from '../lib/auth';
@@ -74,9 +76,9 @@ interface NavItem {
   /** Solo para superadmins. */
   superadmin?: boolean;
   /** Contador al lado del nombre (ej: reportes abiertos). */
-  badgeKey?: 'support' | 'registry' | 'assembly';
+  badgeKey?: 'support' | 'registry' | 'assembly' | 'council';
   /** Se muestra solo si el servidor dice que esta persona lo puede ver. */
-  visibleKey?: 'registry' | 'roverSelf' | 'roverEdu' | 'roverAny' | 'roverCommunity';
+  visibleKey?: 'registry' | 'roverSelf' | 'roverEdu' | 'roverAny' | 'roverCommunity' | 'councilLive';
   /** Se esconde a quien tiene este permiso (ya lo encuentra en otra pantalla). */
   unless?: [ModuleKey, Action];
 }
@@ -136,6 +138,7 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
     title: 'Grupo',
     icon: <Flag />,
     items: [
+      { to: '/votar', label: 'Votar en el Consejo', icon: <Vote />, visibleKey: 'councilLive', badgeKey: 'council' },
       { to: '/grupo/sobre', label: 'Sobre el Grupo', icon: <BookOpen /> },
       { to: '/grupo/unidades', label: 'Unidades', icon: <Tent />, perm: ['group', 'view'] },
       { to: '/adultos', label: 'Adultos', icon: <UsersRound />, perm: ['adults', 'view'] },
@@ -144,6 +147,7 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
       { to: '/grupo/organigrama', label: 'Organigrama', icon: <Network />, perm: ['group', 'view'] },
       { to: '/calendario', label: 'Calendario', icon: <Compass />, perm: ['calendar', 'view'], end: true },
       { to: '/calendario/sabados', label: 'Sábados y servicio', icon: <Repeat />, perm: ['calendar', 'view'] },
+      { to: '/consejo', label: 'Consejo de Grupo', icon: <Handshake />, perm: ['council', 'view'], end: true },
       { to: '/actas', label: 'Actas y documentos', icon: <BookOpenCheck />, perm: ['documents', 'view'] },
       { to: '/inventario', label: 'Inventario', icon: <Boxes />, perm: ['inventory', 'view'] },
     ],
@@ -201,14 +205,23 @@ export function Layout() {
   }, [pending, qc]);
   // Comunidad Rover: qué le toca a esta cuenta (rover, educador de la Comunidad o colaborador de un proyecto)
   const rover = useRoverHome().data;
+  // Consejo de Grupo abierto: a sus integrantes les aparece «Votar en el Consejo»
+  const council = useQuery({
+    queryKey: ['council-room-current'],
+    queryFn: () => api.get<{ open: boolean; member: boolean; minuteId: string | null }>('/council-room/current'),
+    enabled: !!me,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  }).data;
   const inCommunity = !!rover?.units.length;
-  const badges: Record<string, number> = { support: supportCount.data?.open ?? 0, registry: registry.data?.pending ?? 0, assembly: rover?.assembly ? 1 : 0 };
+  const badges: Record<string, number> = { support: supportCount.data?.open ?? 0, registry: registry.data?.pending ?? 0, assembly: rover?.assembly ? 1 : 0, council: council?.open && council.member ? 1 : 0 };
   const visible: Record<string, boolean> = {
     registry: !!registry.data?.canSee,
     roverSelf: !!rover?.rover,
     roverEdu: inCommunity && !rover?.rover && !!rover?.educator,
     roverAny: inCommunity || !!rover?.collaborator,
     roverCommunity: inCommunity,
+    councilLive: !!(council?.open && council.member),
   };
   const [open, setOpen] = useState(false);
   const location = useLocation();

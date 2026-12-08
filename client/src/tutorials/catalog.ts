@@ -1635,6 +1635,48 @@ export const TUTORIALS: Tutorial[] = [
       { pose: 'cheer', title: '¡Todos al Consejo!', text: 'Después, en la misma acta, se anotan las decisiones y se aprueba.' },
     ],
   },
+  {
+    id: 'consejo-en-vivo',
+    title: 'Tomar lista y votar en el Consejo',
+    description: 'Abrir el Consejo con un QR, controlar el quórum y hacer votaciones desde la app (secretas o a la vista).',
+    keywords: ['consejo de grupo', 'votación', 'votar', 'quórum', 'lista', 'presentes', 'qr', 'elección', 'jefe de grupo'],
+    audience: (c) => c.can('council', 'edit'),
+    steps: [
+      {
+        route: '/consejo',
+        target: nav('/consejo'),
+        pose: 'point',
+        title: 'Consejo de Grupo',
+        text: 'Cada Consejo es su acta. Desde acá entrás a la «mesa»: la lista, el quórum y las votaciones.',
+      },
+      {
+        target: button('Nuevo Consejo'),
+        pose: 'point',
+        title: 'Nuevo Consejo',
+        text: 'Crea el acta (fecha y título) y te lleva a la mesa. Si el acta ya existe, entrás desde la lista o desde el acta con «Lista y votaciones».',
+      },
+      {
+        pose: 'think',
+        title: 'Empezar el Consejo',
+        text: 'Aparece un código de 6 letras con su QR. Cada uno lo escanea con el celular y queda presente con su cuenta. «QR en grande» lo muestra a pantalla completa para la sala.',
+      },
+      {
+        pose: 'think',
+        title: 'Sin cuenta, con código',
+        text: 'A quien no tiene cuenta (o no la tiene en el celular) le das un código personal desde la lista: 6 números, sirve una vez y vota desde cualquier celular. Si la votación es secreta, su voto también.',
+      },
+      {
+        pose: 'point',
+        title: 'Quórum y votaciones',
+        text: 'Con la mitad más uno presente se habilita «Nueva votación»: qué se vota, las opciones, si es secreta, cuántos minutos y si todos valen lo mismo o vale más quien vino a más Consejos (un punto por Consejo del último año).',
+      },
+      {
+        pose: 'cheer',
+        title: 'Al acta',
+        text: 'Los resultados se ven al cerrar cada votación. Al final, «Pasar al acta» escribe la lista de presentes y los resultados en el acta del Consejo.',
+      },
+    ],
+  },
   // ---------- Soporte ----------
   {
     id: 'reportar-problema',
