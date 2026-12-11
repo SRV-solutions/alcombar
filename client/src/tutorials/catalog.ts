@@ -577,7 +577,7 @@ export const TUTORIALS: Tutorial[] = [
     id: 'programa-del-sabado',
     title: 'Programa del sábado',
     description: 'Armar el cronograma de la reunión por momentos, duplicarlo a otro sábado e imprimirlo.',
-    keywords: ['sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'duplicar', 'copiar', 'borrador'],
+    keywords: ['sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'duplicar', 'copiar', 'borrador', 'ordenar', 'arrastrar'],
     audience: (c) => c.can('activities', 'view'),
     steps: [
       {
@@ -602,7 +602,7 @@ export const TUTORIALS: Tutorial[] = [
       {
         pose: 'point',
         title: 'El día de un vistazo',
-        text: 'Los momentos se ordenan solos por hora y quedan plegados en un renglón: hora, actividad y responsable. Tocás uno para desplegarlo y editarlo; al agregar otro, el anterior se pliega.',
+        text: 'Los momentos se ordenan solos por hora y quedan plegados en un renglón: hora, actividad y responsable. Tocás uno para desplegarlo y editarlo; al agregar otro, el anterior se pliega. Para cambiar el orden, arrastralo desde la manija de la izquierda: las horas se acomodan solas y cada momento dura lo mismo.',
       },
       {
         pose: 'think',

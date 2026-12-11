@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, FilePlus2, Lock, Megaphone, Wand2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, FilePlus2, GripVertical, Lock, Megaphone, Wand2, Plus, Printer, Save, Trash2, X } from 'lucide-react';
 import { campDayMinute, formatDate, MEETING_RESPONSIBLE_PRESETS, meetingResponsibleLabel, meetingSchema, modelDayFor, sameMoment, splitMeetingNotes } from '@shared';
 import { api, ApiError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -17,6 +17,7 @@ import { draftDates, draftWhen, readDraft, removeDraft, writeDraft, type Meeting
 import { DuplicateMeetingDialog, longDay } from './MeetingDuplicate';
 import { EndTime } from '../../components/EndTime';
 import { dayAfter, durationText, endOf } from '../../lib/timeRange';
+import { reorderMoments } from './reorderMoments';
 
 interface Row {
   key: number;
@@ -400,23 +401,97 @@ export function MeetingPage() {
   };
   /** Acomoda los momentos por hora (al salir del campo de hora o de minutos, y antes de guardar). */
   const resort = () => setRows((rs) => sortByTime(rs));
-  /** El orden lo da la hora: solo se mueve a mano un momento que todavía no la tiene (o dos a la misma hora). */
-  const canMove = (i: number, d: -1 | 1) => {
-    const a = rows[i];
-    const b = rows[i + d];
-    return !!a && !!b && (!isTime(a.time) || !isTime(b.time) || a.time === b.time);
-  };
-  const move = (i: number, d: -1 | 1) => {
-    if (!canMove(i, d)) return;
-    setRows((rs) => {
-      const j = i + d;
-      if (j < 0 || j >= rs.length) return rs;
-      const n = [...rs];
-      [n[i], n[j]] = [n[j], n[i]];
-      return n;
-    });
+  /**
+   * Mover un momento a otro lugar (arrastrándolo o con las flechas). Como el orden lo da la hora, se recalculan las
+   * horas del tramo que cambió: uno detrás del otro, cada uno con su duración (ver reorderMoments).
+   */
+  const moveTo = (from: number, to: number) => {
+    const r = reorderMoments(rows, from, to);
+    if (r.rows === rows) return;
+    setRows(r.rows);
     setDirty(true);
+    if (r.untimed) toast.info(r.untimed === 1 ? 'Un momento quedó sin hora: ponésela a mano.' : `${r.untimed} momentos quedaron sin hora: ponéselas a mano.`);
   };
+  const canMove = (i: number, d: -1 | 1) => !!rows[i] && !!rows[i + d];
+  const move = (i: number, d: -1 | 1) => {
+    if (canMove(i, d)) moveTo(i, i + d);
+  };
+
+  // Arrastrar un momento desde su manija (con el mouse o con el dedo). Mientras se arrastra, el momento sigue al
+  // puntero y los otros se corren para dejarle lugar; al soltarlo se mueve. Cerca del borde de la pantalla, se desplaza sola.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ key: number; from: number; to: number; dy: number; h: number } | null>(null);
+  const dragRef = useRef<{ key: number; from: number; to: number; startY: number; clientY: number; mid: number; others: number[]; raf: number } | null>(null);
+  const followPointer = (clientY: number) => {
+    const d = dragRef.current;
+    if (!d) return;
+    d.clientY = clientY;
+    const dy = clientY + window.scrollY - d.startY;
+    const center = d.mid + dy;
+    d.to = d.others.filter((m) => m < center).length;
+    const to = d.to;
+    setDrag((x) => (x && (x.dy !== dy || x.to !== to) ? { ...x, dy, to } : x));
+  };
+  const startDrag = (e: React.PointerEvent<HTMLButtonElement>, key: number, from: number) => {
+    if (e.button !== 0 || rows.length < 2 || !listRef.current) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId); // así los movimientos siguen llegando aunque el dedo salga de la manija
+    } catch {
+      /* sin captura igual anda mientras el puntero pase por la manija */
+    }
+    const sy = window.scrollY;
+    const boxes = [...listRef.current.querySelectorAll<HTMLElement>('[data-row-key]')].map((el) => {
+      const b = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return { key: Number(el.dataset.rowKey), mid: b.top + sy + b.height / 2, h: b.height + Math.max(parseFloat(cs.marginTop) || 0, parseFloat(cs.marginBottom) || 0) };
+    });
+    const me = boxes.find((b) => b.key === key);
+    if (!me) return;
+    const d = { key, from, to: from, startY: e.clientY + sy, clientY: e.clientY, mid: me.mid, others: boxes.filter((b) => b.key !== key).map((b) => b.mid), raf: 0 };
+    dragRef.current = d;
+    setDrag({ key, from, to: from, dy: 0, h: me.h });
+    document.body.classList.add('is-dragging');
+    const edge = 72;
+    const tick = () => {
+      if (dragRef.current !== d) return;
+      const y = d.clientY;
+      const v = y < edge ? -Math.ceil((edge - y) / 6) : y > window.innerHeight - edge ? Math.ceil((y - (window.innerHeight - edge)) / 6) : 0;
+      if (v) {
+        window.scrollBy(0, v);
+        followPointer(y);
+      }
+      d.raf = requestAnimationFrame(tick);
+    };
+    d.raf = requestAnimationFrame(tick);
+  };
+  const endDrag = (drop: boolean) => {
+    const d = dragRef.current;
+    if (!d) return;
+    cancelAnimationFrame(d.raf);
+    dragRef.current = null;
+    document.body.classList.remove('is-dragging');
+    setDrag(null);
+    if (drop && d.to !== d.from) moveTo(d.from, d.to);
+  };
+  useEffect(() => () => document.body.classList.remove('is-dragging'), []);
+  /** Con el teclado, desde la manija: flechas arriba y abajo (Escape suelta sin mover). */
+  const gripKey = (e: React.KeyboardEvent<HTMLButtonElement>, key: number, i: number) => {
+    if (e.key === 'Escape') return endDrag(false);
+    const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!d || !canMove(i, d)) return;
+    e.preventDefault();
+    moveTo(i, i + d);
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-row-key="${key}"] .ms-grip`)?.focus());
+  };
+  /** Mientras se arrastra: cuánto se corre cada momento (el arrastrado sigue al puntero; los del medio le dejan lugar). */
+  const dragShift = (key: number, i: number) => {
+    if (!drag) return 0;
+    if (drag.key === key) return drag.dy;
+    if (drag.from < drag.to) return i > drag.from && i <= drag.to ? -drag.h : 0;
+    return i >= drag.to && i < drag.from ? drag.h : 0;
+  };
+  const sortable = rows.length > 1;
   const add = () => {
     // Empieza cuando termina el último momento con hora; queda abierto para completarlo y los demás se pliegan
     const last = [...rows].reverse().find((r) => isTime(r.time));
@@ -802,7 +877,7 @@ export function MeetingPage() {
                 {saved ? 'El programa quedó vacío.' : 'Todavía no hay programa para este día.'} Agregá el primer momento.
               </Empty>
             ) : (
-              <div className="meeting-list">
+              <div className={`meeting-list${sortable ? ' sortable' : ''}${drag ? ' sorting' : ''}`} ref={listRef}>
                 <div className="meeting-head" aria-hidden>
                   <span>Hora</span>
                   <span>Actividad</span>
@@ -818,7 +893,28 @@ export function MeetingPage() {
                   const sum = summaryOf(r);
                   const warn = overlaps.get(r.key) || rowErrors[r.key];
                   return (
-                    <div key={r.key} className={`meeting-item${open ? ' open' : ''}${r.color ? ' mc colored' : ''}`} style={momentStyle(r.color)}>
+                    <div
+                      key={r.key}
+                      data-row-key={r.key}
+                      className={`meeting-item${open ? ' open' : ''}${r.color ? ' mc colored' : ''}${drag?.key === r.key ? ' dragging' : ''}`}
+                      style={drag ? { ...momentStyle(r.color), transform: `translateY(${dragShift(r.key, i)}px)` } : momentStyle(r.color)}
+                    >
+                      {sortable ? (
+                        <button
+                          type="button"
+                          className="ms-grip"
+                          aria-label={`Mover «${sum.name || 'este momento'}» (arrastrá, o usá las flechas arriba y abajo)`}
+                          title="Arrastrá para cambiar el orden: las horas se acomodan solas"
+                          onPointerDown={(e) => startDrag(e, r.key, i)}
+                          onPointerMove={(e) => followPointer(e.clientY)}
+                          onPointerUp={() => endDrag(true)}
+                          onPointerCancel={() => endDrag(false)}
+                          onLostPointerCapture={() => endDrag(false)}
+                          onKeyDown={(e) => gripKey(e, r.key, i)}
+                        >
+                          <GripVertical aria-hidden />
+                        </button>
+                      ) : null}
                       <button type="button" className="meeting-summary" aria-expanded={open} onClick={() => setOpenKey(open ? null : r.key)} title={open ? 'Plegar' : 'Desplegar para editar'}>
                         <span className="ms-time">
                           {r.time || <span className="muted">Sin hora</span>}
@@ -937,7 +1033,7 @@ export function MeetingPage() {
                         <EndTime start={r.time} durationMin={r.durationMin} onChange={(v) => changeDuration(r.key, v)} date={date} multiDay />
                       </Field>
                       <div className="row-actions" style={{ paddingTop: 22 }}>
-                        {/* El orden lo da la hora: las flechas quedan solo para un momento sin hora */}
+                        {/* Subir o bajar uno: se recalculan las horas de los dos, cada uno con su duración */}
                         {canMove(i, -1) ? (
                           <Button variant="ghost" size="sm" className="btn-icon" onClick={() => move(i, -1)} aria-label="Subir" title="Subir">
                             <ArrowUp />

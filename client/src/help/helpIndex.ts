@@ -238,10 +238,10 @@ export const HELP_INDEX: HelpEntry[] = [
     id: 'programa-sabado',
     title: 'Programa del sábado',
     description:
-      'El cronograma de la reunión o de un día de campamento, por momentos (desde, hasta, actividad o ficha, responsable). Un momento puede terminar al día siguiente (el viaje de vuelta): al otro día aparece arriba como «Sigue del…». Se ordenan solos por hora y quedan plegados en un renglón; tocás uno para editarlo. Se guarda por fecha y se imprime. «Duplicar» lo copia a otra fecha (una semana después, por ejemplo) y en un día vacío «Copiar de otro día…» trae uno ya armado. Lo que dejás sin guardar queda como borrador en ese dispositivo hasta que lo guardes o lo descartes.',
+      'El cronograma de la reunión o de un día de campamento, por momentos (desde, hasta, actividad o ficha, responsable). Un momento puede terminar al día siguiente (el viaje de vuelta): al otro día aparece arriba como «Sigue del…». Se ordenan solos por hora y quedan plegados en un renglón; tocás uno para editarlo. Para cambiar el orden, arrastrás un momento desde su manija (⠿, a la izquierda): las horas se acomodan solas y cada uno dura lo mismo. Se guarda por fecha y se imprime. «Duplicar» lo copia a otra fecha (una semana después, por ejemplo) y en un día vacío «Copiar de otro día…» trae uno ya armado. Lo que dejás sin guardar queda como borrador en ese dispositivo hasta que lo guardes o lo descartes.',
     path: '/programa/sabado',
     section: 'Programa',
-    keywords: ['programa del sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'sábado', 'qué hacemos hoy', 'agenda de la reunión', 'duplicar', 'copiar sábado', 'borrador', 'sin guardar', 'hora de fin', 'hasta', 'día siguiente', 'viaje'],
+    keywords: ['programa del sábado', 'reunión', 'cronograma', 'horarios', 'momentos', 'sábado', 'qué hacemos hoy', 'agenda de la reunión', 'duplicar', 'copiar sábado', 'borrador', 'sin guardar', 'hora de fin', 'hasta', 'día siguiente', 'viaje', 'ordenar', 'reordenar', 'arrastrar', 'mover momento', 'cambiar el orden'],
     show: can('activities', 'view'),
   },
   {
