@@ -2,9 +2,10 @@
  * Consejo de Grupo en vivo, sobre el acta de cada Consejo.
  *  - La mesa (permiso council:edit) abre el Consejo: aparece un código y su QR. Los integrantes con cuenta lo escanean
  *    y quedan presentes; a quien no tiene cuenta la mesa le da un código personal de un solo uso.
- *  - Con quórum (la mitad más uno de los integrantes) la mesa abre votaciones de unos minutos: secretas o a la vista.
+ *  - Con quórum (la mitad más uno de quienes cuentan para el quórum) la mesa abre votaciones de unos minutos: secretas o a la vista.
  *    Cada presente tiene un voto y todos valen 1.
- *  - Integran el Consejo los adultos con cargo ese año y los representantes juveniles.
+ *  - Integran el Consejo los adultos con cargo ese año y los representantes juveniles. Para el quórum cuentan solo la
+ *    Jefatura de Grupo, los educadores de las unidades y los representantes (cargoCountsForQuorum); los demás votan igual.
  * Dos routers: el de la mesa (con sesión) y el de la sala de votación (también sin cuenta, con el código personal).
  */
 import crypto from 'node:crypto';
@@ -13,7 +14,11 @@ import rateLimit from 'express-rate-limit';
 import { Op, QueryTypes, type Transaction } from 'sequelize';
 import {
   can,
+  cargoCountsForQuorum,
+  cargoFunctionOf,
+  cargoScopeOf,
   COUNCIL_CODE_HOURS,
+  COUNCIL_QUORUM_WHO,
   COUNCIL_SESSION_ALPHABET,
   councilCastSchema,
   councilExtendSchema,
@@ -57,6 +62,18 @@ export interface RollPerson {
   group: string;
   groupOrder: number;
   hasAccount: boolean;
+  /** Si suma al quórum (Jefatura de Grupo, educadores y representantes juveniles). */
+  quorum: boolean;
+}
+
+/** Dónde aparece cada cargo en la lista. Primero los que cuentan para el quórum. */
+function rollGroupOf(c: AdultAssignment): { group: string; order: number } {
+  if (c.unit) return { group: c.unit.name, order: 1 };
+  const scope = cargoScopeOf(c);
+  if (scope === 'grupo' && ['jefe', 'subjefe'].includes(cargoFunctionOf('grupo', c.position))) return { group: 'Jefatura de Grupo', order: 0 };
+  if (scope === 'unidad') return { group: 'Educadores sin unidad', order: 1 };
+  if (scope === 'equipo') return { group: 'Equipos de apoyo', order: 3 };
+  return { group: 'Otros adultos', order: 4 };
 }
 
 /** Los adultos con cargo en el año del Consejo y los representantes juveniles. */
@@ -80,19 +97,22 @@ async function councilRoll(date: string): Promise<RollPerson[]> {
   const byKey = new Map<string, RollPerson>();
   for (const c of cargos) {
     const a = c.adult!;
-    const where = c.unit ? { group: c.unit.name, order: 1 } : /de grupo/i.test(c.position) || (!c.supportTeam && !c.branch) ? { group: 'Jefatura de Grupo y otros', order: 0 } : { group: 'Equipos de apoyo', order: 2 };
+    const where = rollGroupOf(c);
+    const counts = cargoCountsForQuorum(c);
     const label = `${c.position}${c.unit ? ` · ${c.unit.code}` : c.supportTeam ? ` · ${c.supportTeam.name}` : ''}`;
     const key = `a:${a.id}`;
     const cur = byKey.get(key);
-    if (!cur) byKey.set(key, { key, adultId: a.id, memberId: null, name: fullName(a), detail: label, group: where.group, groupOrder: where.order, hasAccount: false });
+    if (!cur) byKey.set(key, { key, adultId: a.id, memberId: null, name: fullName(a), detail: label, group: where.group, groupOrder: where.order, hasAccount: false, quorum: counts });
     else {
+      // Con varios cargos: suma al quórum si alguno cuenta, y aparece en el grupo que va más arriba.
       cur.detail += ` · ${label}`;
-      if (where.order === 1 && cur.groupOrder !== 1) Object.assign(cur, { group: where.group, groupOrder: 1 });
+      cur.quorum ||= counts;
+      if (where.order < cur.groupOrder) Object.assign(cur, { group: where.group, groupOrder: where.order });
     }
   }
   for (const m of reps) {
     const key = `m:${m.id}`;
-    byKey.set(key, { key, adultId: null, memberId: m.id, name: fullName(m), detail: `Representante juvenil${m.unit ? ` · ${m.unit.code}` : ''}`, group: 'Representantes juveniles', groupOrder: 3, hasAccount: false });
+    byKey.set(key, { key, adultId: null, memberId: m.id, name: fullName(m), detail: `Representante juvenil${m.unit ? ` · ${m.unit.code}` : ''}`, group: 'Representantes juveniles', groupOrder: 2, hasAccount: false, quorum: true });
   }
   const list = [...byKey.values()];
   const adultIds = list.filter((p) => p.adultId).map((p) => p.adultId!);
@@ -118,8 +138,8 @@ async function outsiders(rows: CouncilAttendance[], roll: RollPerson[]): Promise
     Member.findAll({ where: { id: missing.filter((r) => r.memberId).map((r) => r.memberId!) }, attributes: ['id', 'firstName', 'lastName'], paranoid: false }),
   ]);
   return [
-    ...adults.map((a) => ({ key: `a:${a.id}`, adultId: a.id, memberId: null, name: fullName(a), detail: 'Sin cargo este año', group: 'Ya no integran el Consejo', groupOrder: 9, hasAccount: false })),
-    ...members.map((m) => ({ key: `m:${m.id}`, adultId: null, memberId: m.id, name: fullName(m), detail: 'Ya no es representante', group: 'Ya no integran el Consejo', groupOrder: 9, hasAccount: false })),
+    ...adults.map((a) => ({ key: `a:${a.id}`, adultId: a.id, memberId: null, name: fullName(a), detail: 'Sin cargo este año', group: 'Ya no integran el Consejo', groupOrder: 9, hasAccount: false, quorum: false })),
+    ...members.map((m) => ({ key: `m:${m.id}`, adultId: null, memberId: m.id, name: fullName(m), detail: 'Ya no es representante', group: 'Ya no integran el Consejo', groupOrder: 9, hasAccount: false, quorum: false })),
   ];
 }
 
@@ -156,11 +176,17 @@ async function closeVotes(where: 'vencidas' | { minuteId: string } | { voteId: s
 /** Las votaciones que se quedaron sin tiempo pasan a cerradas (se resuelve al leer, no hace falta un reloj aparte). */
 const settleVotes = () => closeVotes('vencidas');
 
+/**
+ * El quórum, contando solo a quienes suman (Jefatura de Grupo, educadores y representantes). «others»: los presentes
+ * que no suman (equipos de apoyo y otros adultos); también votan.
+ */
 function quorumOf(roll: RollPerson[], present: Set<string>) {
-  const members = roll.length;
-  const here = roll.filter((p) => present.has(p.key)).length;
+  const counting = roll.filter((p) => p.quorum);
+  const members = counting.length;
+  const here = counting.filter((p) => present.has(p.key)).length;
   const needed = councilQuorum(members);
-  return { members, present: here, needed, reached: members > 0 && here >= needed };
+  const others = roll.filter((p) => !p.quorum && present.has(p.key)).length;
+  return { members, present: here, needed, reached: members > 0 && here >= needed, others };
 }
 
 const minuteLabel = (m: CouncilMinute) => `Acta N° ${m.number}/${m.year}`;
@@ -409,7 +435,7 @@ councilRouter.post(
     if (await CouncilVote.findOne({ where: { minuteId: m.id, status: 'abierta' } })) throw badRequest('Hay una votación abierta: esperá a que termine o cerrala');
     const [roll, rows] = await Promise.all([councilRoll(m.date), CouncilAttendance.findAll({ where: { minuteId: m.id }, attributes: ['adultId', 'memberId'] })]);
     const q = quorumOf(roll, new Set(rows.map(personKey)));
-    if (!q.reached) throw badRequest(`No hay quórum: hay ${q.present} presentes y hacen falta ${q.needed} (la mitad más uno de ${q.members})`);
+    if (!q.reached) throw badRequest(`No hay quórum: hay ${q.present} presentes que cuentan y hacen falta ${q.needed} (la mitad más uno de ${q.members}: ${COUNCIL_QUORUM_WHO})`);
     const now = new Date();
     const v = await CouncilVote.create({
       minuteId: m.id,
@@ -419,8 +445,9 @@ councilRouter.post(
       anonymous: d.anonymous,
       openedAt: now,
       closesAt: new Date(now.getTime() + d.minutes * 60_000),
-      padronCount: q.members,
-      presentCount: q.present,
+      // Pueden votar todos los integrantes presentes, sumen o no al quórum
+      padronCount: roll.length,
+      presentCount: q.present + q.others,
       quorum: q.needed,
       tallies: {},
       openedByUserId: req.user!.id,
@@ -429,7 +456,7 @@ councilRouter.post(
       action: 'create',
       entity: 'CouncilVote',
       entityId: v.id,
-      summary: `Votación abierta en el Consejo (${minuteLabel(m)}): «${d.title}» · ${d.anonymous ? 'secreta' : 'a la vista'} · ${q.present} presentes de ${q.members}`,
+      summary: `Votación abierta en el Consejo (${minuteLabel(m)}): «${d.title}» · ${d.anonymous ? 'secreta' : 'a la vista'} · ${q.present} de ${q.members} para el quórum${q.others ? ` y ${q.others} más presentes` : ''}`,
     });
     res.status(201).json({ id: v.id });
   }),
@@ -555,7 +582,8 @@ async function minuteTexts(m: CouncilMinute) {
   for (const p of people) groups.set(p.group, [...(groups.get(p.group) ?? []), p.name]);
   const q = quorumOf(roll, present);
   const attendees = [
-    `Presentes: ${q.present} de ${q.members} integrantes (quórum: ${q.needed}) — ${q.reached ? 'hubo quórum' : 'no hubo quórum'}.`,
+    `Presentes: ${q.present} de ${q.members} integrantes (quórum: ${q.needed}) — ${q.reached ? 'hubo quórum' : 'no hubo quórum'}. Para el quórum cuentan ${COUNCIL_QUORUM_WHO}.` +
+      (q.others ? ` Además, ${q.others} ${q.others === 1 ? 'presente' : 'presentes'} de equipos de apoyo u otros cargos.` : ''),
     ...[...groups.entries()].map(([g, names]) => `${g}: ${names.join(', ')}.`),
   ].join('\n');
   const names = new Map(people.map((p) => [p.key, p.name]));

@@ -292,11 +292,11 @@ function Present({ data, minuteId, onChange }: { data: RoomData; minuteId: strin
       </div>
       {data.quorum ? (
         <p className="cv-room-quorum muted">
-          <Users size={15} /> {data.quorum.present} de {data.quorum.members} presentes · {data.quorum.reached ? 'hay quórum' : `faltan ${data.quorum.needed - data.quorum.present} para el quórum`}
+          <Users size={15} /> Quórum: {data.quorum.present} de {data.quorum.members} · {data.quorum.reached ? 'hay quórum' : `faltan ${data.quorum.needed - data.quorum.present}`}
         </p>
       ) : null}
       {data.vote ? (
-        <Ballot key={data.vote.id} vote={data.vote} present={data.quorum?.present ?? data.vote.presentCount} serverNow={data.serverNow ?? null} minuteId={minuteId} onVoted={onChange} />
+        <Ballot key={data.vote.id} vote={data.vote} present={data.quorum ? data.quorum.present + data.quorum.others : data.vote.presentCount} serverNow={data.serverNow ?? null} minuteId={minuteId} onVoted={onChange} />
       ) : data.sessionStatus === 'abierta' ? (
         <div className="cv-wait">
           <Clock aria-hidden />

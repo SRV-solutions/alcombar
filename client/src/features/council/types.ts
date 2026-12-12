@@ -24,11 +24,16 @@ export interface CouncilVoteView {
   voters?: { key: string; name: string; via: string; choice: string | null }[];
 }
 
+/** Solo cuentan la Jefatura de Grupo, los educadores y los representantes juveniles. */
 export interface Quorum {
+  /** Integrantes que cuentan para el quórum. */
   members: number;
+  /** Presentes que cuentan. */
   present: number;
   needed: number;
   reached: boolean;
+  /** Presentes que no suman al quórum (equipos de apoyo y otros adultos); votan igual. */
+  others: number;
 }
 
 export interface RollRow {
@@ -40,6 +45,8 @@ export interface RollRow {
   group: string;
   groupOrder: number;
   hasAccount: boolean;
+  /** Si suma al quórum. */
+  quorum: boolean;
   inRoll: boolean;
   present: boolean;
   via: 'qr' | 'mesa' | 'codigo' | null;

@@ -1668,7 +1668,7 @@ export const TUTORIALS: Tutorial[] = [
       {
         pose: 'point',
         title: 'Quórum y votaciones',
-        text: 'Con la mitad más uno presente se habilita «Nueva votación»: qué se vota, las opciones, si es secreta y cuántos minutos dura. Cada presente tiene un voto y todos valen lo mismo.',
+        text: 'Para el quórum cuentan la Jefatura de Grupo, los educadores y los representantes juveniles (los equipos de apoyo y los demás no suman). Con la mitad más uno presente se habilita «Nueva votación»: qué se vota, las opciones, si es secreta y cuántos minutos dura. Cada presente tiene un voto y todos valen lo mismo.',
       },
       {
         pose: 'cheer',

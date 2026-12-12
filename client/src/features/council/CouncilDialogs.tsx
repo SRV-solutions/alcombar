@@ -33,7 +33,7 @@ export function ProjectorView({ code, present, members, needed, onClose }: { cod
           <p>y poné este código:</p>
           <p className="cv-projector-code">{spaced(code)}</p>
           <p className="cv-projector-count">
-            Presentes: <strong>{present}</strong> de {members} · quórum {needed}
+            Quórum: <strong>{present}</strong> de {members} · hacen falta {needed}
           </p>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { CheckCircle2, Clock, FileText, KeyRound, Maximize2, Play, Plus, RefreshCw, Square, Trash2, Vote } from 'lucide-react';
-import { formatDate } from '@shared';
+import { COUNCIL_QUORUM_WHO, formatDate } from '@shared';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, ConfirmButton, Empty, ErrorBox, Loading, PageHeader, Tabs } from '../../components/ui';
@@ -119,7 +119,7 @@ export function CouncilDeskPage() {
       {!m.sessionStatus && manage ? (
         <div className="alert alert-info cv-intro">
           Al tocar <strong>Empezar el Consejo</strong> aparece un código con su QR: cada integrante lo escanea con el celular y queda presente. A quien no tiene cuenta le das un
-          código personal desde la lista. Con quórum (la mitad más uno) abrís las votaciones. También podés marcar la lista a mano, por ejemplo para cargar Consejos anteriores.
+          código personal desde la lista. Con quórum abrís las votaciones: la mitad más uno de {COUNCIL_QUORUM_WHO}. También podés marcar la lista a mano, por ejemplo para cargar Consejos anteriores.
           Cada presente tiene un voto y todos valen lo mismo.
         </div>
       ) : null}
@@ -168,7 +168,7 @@ export function CouncilDeskPage() {
             Para votar hace falta quórum: faltan <strong>{d.quorum.needed - d.quorum.present}</strong> {d.quorum.needed - d.quorum.present === 1 ? 'presente' : 'presentes'}.
           </p>
         ) : null}
-        {openVote ? <LiveVote vote={openVote} present={d.quorum.present} serverNow={d.serverNow} manage={manage} canDelete={d.canDelete} busy={busy} act={act} /> : null}
+        {openVote ? <LiveVote vote={openVote} present={d.quorum.present + d.quorum.others} serverNow={d.serverNow} manage={manage} canDelete={d.canDelete} busy={busy} act={act} /> : null}
         {closedVotes.length ? (
           <div className="cv-closed">
             {closedVotes.map((v) => (
@@ -202,7 +202,8 @@ export function CouncilDeskPage() {
           <Empty>No hay adultos con cargo en {m.year} ni representantes juveniles marcados.</Empty>
         )}
         <p className="muted cv-foot">
-          Integran el Consejo los adultos con cargo en {m.year} y los representantes juveniles. Al lado de cada uno, a cuántos Consejos vino en el último año (contando este). Es
+          Integran el Consejo los adultos con cargo en {m.year} y los representantes juveniles. Para el quórum cuentan solo {COUNCIL_QUORUM_WHO}: los
+          equipos de apoyo y los demás adultos votan, pero no suman al quórum. Al lado de cada uno, a cuántos Consejos vino en el último año (contando este). Es
           solo para saberlo: todos los votos valen lo mismo.
         </p>
       </Card>
@@ -249,6 +250,10 @@ function QuorumCard({ quorum }: { quorum: Quorum }) {
             Faltan {quorum.needed - quorum.present} para el quórum ({quorum.needed})
           </Badge>
         )}
+        <p className="muted cv-quorum-who">
+          Cuentan {COUNCIL_QUORUM_WHO}.
+          {quorum.others ? ` Hay ${quorum.others} ${quorum.others === 1 ? 'presente más que vota' : 'presentes más que votan'} pero no ${quorum.others === 1 ? 'suma' : 'suman'} (equipos de apoyo y otros).` : ''}
+        </p>
       </div>
     </Card>
   );
@@ -399,12 +404,17 @@ function RollList({
 }) {
   const shown = roll.filter((p) => (filter === 'presentes' ? p.present : filter === 'faltan' ? p.inRoll && !p.present : p.inRoll || p.present));
   const groups = [...new Set(shown.map((p) => p.group))];
+  // Un grupo entero que no suma (equipos de apoyo, otros adultos) lo dice en el título; si no, cada persona.
+  const noneCount = (g: string) => roll.filter((p) => p.group === g && p.inRoll).every((p) => !p.quorum);
   if (!shown.length) return <p className="muted">{filter === 'faltan' ? 'Están todos.' : 'Nadie todavía.'}</p>;
   return (
     <div className="cv-roll" id="cv-roll">
       {groups.map((g) => (
         <section key={g}>
-          <h3>{g}</h3>
+          <h3>
+            {g}
+            {noneCount(g) && shown.some((p) => p.group === g && p.inRoll) ? <span className="muted cv-noquorum"> · no suman al quórum</span> : null}
+          </h3>
           <ul className="list-plain">
             {shown
               .filter((p) => p.group === g)
@@ -428,6 +438,7 @@ function RollList({
                         {p.detail}
                         {p.present && p.via ? ` · presente ${VIA_LABEL[p.via]}` : ''}
                         {!p.hasAccount ? ' · sin cuenta' : ''}
+                        {p.inRoll && !p.quorum && !noneCount(g) ? ' · no suma al quórum' : ''}
                       </span>
                     </span>
                   </label>

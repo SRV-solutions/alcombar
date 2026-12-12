@@ -17,6 +17,8 @@
 .cv-meter span.ok { background: var(--ok); }
 .cv-meter i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); opacity: 0.55; }
 .cv-quorum .badge { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+.cv-quorum-who { margin: 0; font-size: 0.85rem; }
+.cv-noquorum { font-weight: 500; font-size: 0.85em; }
 
 .cv-hint { margin: 0 0 12px; color: var(--warn); }
 .cv-live { border: 2px solid var(--ok); border-radius: 12px; padding: 14px 16px; background: var(--ok-soft); margin-bottom: 14px; }
