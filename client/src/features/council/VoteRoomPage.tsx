@@ -296,7 +296,7 @@ function Present({ data, minuteId, onChange }: { data: RoomData; minuteId: strin
         </p>
       ) : null}
       {data.vote ? (
-        <Ballot key={data.vote.id} vote={data.vote} present={data.quorum?.present ?? data.vote.presentCount} serverNow={data.serverNow ?? null} minuteId={minuteId} attended={me.attended ?? 1} weight={me.weight ?? 1} onVoted={onChange} />
+        <Ballot key={data.vote.id} vote={data.vote} present={data.quorum?.present ?? data.vote.presentCount} serverNow={data.serverNow ?? null} minuteId={minuteId} onVoted={onChange} />
       ) : data.sessionStatus === 'abierta' ? (
         <div className="cv-wait">
           <Clock aria-hidden />
@@ -320,7 +320,7 @@ function Present({ data, minuteId, onChange }: { data: RoomData; minuteId: strin
 
 const labelOf = (v: RoomVote, key: string | null) => (key ? (v.options.find((o) => o.key === key)?.label ?? null) : null);
 
-function Ballot({ vote, present, serverNow, minuteId, attended, weight, onVoted }: { vote: RoomVote; present: number; serverNow: string | null; minuteId: string; attended: number; weight: number; onVoted: () => void }) {
+function Ballot({ vote, present, serverNow, minuteId, onVoted }: { vote: RoomVote; present: number; serverNow: string | null; minuteId: string; onVoted: () => void }) {
   const left = useRemaining(vote.closesAt, serverNow);
   const [pick, setPick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -351,11 +351,6 @@ function Ballot({ vote, present, serverNow, minuteId, attended, weight, onVoted 
       </div>
       <h2 className="cv-ballot-title">{vote.title}</h2>
       {vote.description ? <p className="cv-desc">{vote.description}</p> : null}
-      {vote.weighting === 'asistencia' ? (
-        <p className="cv-weight">
-          Tu voto vale <strong>{vote.myWeight ?? weight}</strong>: viniste a {attended} {attended === 1 ? 'Consejo' : 'Consejos'} en el último año, contando este.
-        </p>
-      ) : null}
       {vote.voted ? (
         <div className="cv-done" id="cv-voted">
           <CheckCircle2 aria-hidden />

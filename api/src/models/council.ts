@@ -41,7 +41,7 @@ export interface CouncilOption {
   key: string;
   label: string;
 }
-export type CouncilTallies = Record<string, { count: number; weight: number }>;
+export type CouncilTallies = Record<string, { count: number }>;
 
 export class CouncilVote extends Model<InferAttributes<CouncilVote>, InferCreationAttributes<CouncilVote>> {
   declare id: CreationOptional<string>;
@@ -50,7 +50,6 @@ export class CouncilVote extends Model<InferAttributes<CouncilVote>, InferCreati
   declare description: string | null;
   declare options: CouncilOption[];
   declare anonymous: boolean;
-  declare weighting: string;
   declare status: CreationOptional<string>;
   declare openedAt: Date;
   declare closesAt: Date;
@@ -59,7 +58,7 @@ export class CouncilVote extends Model<InferAttributes<CouncilVote>, InferCreati
   declare padronCount: number;
   declare presentCount: number;
   declare quorum: number;
-  /** Totales por opción: cantidad de votos y suma de lo que valían. */
+  /** Totales por opción: cantidad de votos (cada voto vale 1). */
   declare tallies: CreationOptional<CouncilTallies>;
   declare openedByUserId: ForeignKey<User['id']> | null;
   declare createdAt: CreationOptional<Date>;
@@ -73,7 +72,6 @@ CouncilVote.init(
     description: TEXT,
     options: { type: JSONB, allowNull: false, defaultValue: [] },
     anonymous: { type: BOOLEAN, allowNull: false, defaultValue: true },
-    weighting: { type: STRING(12), allowNull: false, defaultValue: 'igual' },
     status: { type: STRING(10), allowNull: false, defaultValue: 'abierta' },
     openedAt: { type: DATE, allowNull: false },
     closesAt: { type: DATE, allowNull: false },
@@ -88,13 +86,12 @@ CouncilVote.init(
   opts('council_votes', 'CouncilVote'),
 );
 
-/** Quién votó y cuánto valía su voto. Qué votó, solo si la votación no es secreta. */
+/** Quién votó. Qué votó, solo si la votación no es secreta. */
 export class CouncilVoteVoter extends Model<InferAttributes<CouncilVoteVoter>, InferCreationAttributes<CouncilVoteVoter>> {
   declare id: CreationOptional<string>;
   declare voteId: ForeignKey<CouncilVote['id']>;
   declare adultId: ForeignKey<Adult['id']> | null;
   declare memberId: ForeignKey<Member['id']> | null;
-  declare weight: number;
   declare choice: string | null;
   declare via: string;
   declare castByUserId: ForeignKey<User['id']> | null;
@@ -104,7 +101,6 @@ export class CouncilVoteVoter extends Model<InferAttributes<CouncilVoteVoter>, I
 CouncilVoteVoter.init(
   {
     id,
-    weight: { type: INTEGER, allowNull: false, defaultValue: 1 },
     choice: STRING(40),
     via: { type: STRING(8), allowNull: false, defaultValue: 'cuenta' },
     createdAt: DATE,

@@ -1668,7 +1668,7 @@ export const TUTORIALS: Tutorial[] = [
       {
         pose: 'point',
         title: 'Quórum y votaciones',
-        text: 'Con la mitad más uno presente se habilita «Nueva votación»: qué se vota, las opciones, si es secreta, cuántos minutos y si todos valen lo mismo o vale más quien vino a más Consejos (un punto por Consejo del último año).',
+        text: 'Con la mitad más uno presente se habilita «Nueva votación»: qué se vota, las opciones, si es secreta y cuántos minutos dura. Cada presente tiene un voto y todos valen lo mismo.',
       },
       {
         pose: 'cheer',

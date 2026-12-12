@@ -2,8 +2,8 @@
  * Consejo de Grupo en vivo, sobre el acta de cada Consejo.
  *  - La mesa (permiso council:edit) abre el Consejo: aparece un código y su QR. Los integrantes con cuenta lo escanean
  *    y quedan presentes; a quien no tiene cuenta la mesa le da un código personal de un solo uso.
- *  - Con quórum (la mitad más uno de los integrantes) la mesa abre votaciones de unos minutos: secretas o a la vista,
- *    y con todos los votos iguales o con más peso para quien vino a más Consejos (un punto por Consejo del último año).
+ *  - Con quórum (la mitad más uno de los integrantes) la mesa abre votaciones de unos minutos: secretas o a la vista.
+ *    Cada presente tiene un voto y todos valen 1.
  *  - Integran el Consejo los adultos con cargo ese año y los representantes juveniles.
  * Dos routers: el de la mesa (con sesión) y el de la sala de votación (también sin cuenta, con el código personal).
  */
@@ -15,7 +15,6 @@ import {
   can,
   COUNCIL_CODE_HOURS,
   COUNCIL_SESSION_ALPHABET,
-  COUNCIL_WEIGHTING_LABELS,
   councilCastSchema,
   councilExtendSchema,
   councilJoinSchema,
@@ -25,7 +24,6 @@ import {
   councilVoteSchema,
   formatDate,
   normalizeCouncilCode,
-  type CouncilWeighting,
 } from '../shared';
 import { sequelize } from '../db';
 import { Adult, AdultAssignment, Member, SupportTeam, Unit, User } from '../models';
@@ -125,20 +123,17 @@ async function outsiders(rows: CouncilAttendance[], roll: RollPerson[]): Promise
   ];
 }
 
-/** A cuántos Consejos vino cada uno en el año hasta esa fecha (contando ese día). */
-async function attendedCounts(date: string, transaction?: Transaction) {
+/** A cuántos Consejos vino cada uno en el año hasta esa fecha (contando ese día). Solo informativo: no cambia el voto. */
+async function attendedCounts(date: string) {
   const rows = await sequelize.query<{ adult_id: string | null; member_id: string | null; n: number }>(
     `SELECT a.adult_id, a.member_id, COUNT(DISTINCT a.minute_id)::int AS n
      FROM council_attendance a JOIN council_minutes m ON m.id = a.minute_id AND m.deleted_at IS NULL
      WHERE m.date > (CAST(:date AS date) - INTERVAL '1 year') AND m.date <= CAST(:date AS date)
      GROUP BY a.adult_id, a.member_id`,
-    { type: QueryTypes.SELECT, replacements: { date }, transaction },
+    { type: QueryTypes.SELECT, replacements: { date } },
   );
   return new Map(rows.map((r) => [personKey({ adultId: r.adult_id, memberId: r.member_id }), r.n]));
 }
-
-/** Lo que vale el voto de alguien presente: un punto por Consejo del último año, contando este; mínimo 1. */
-const weightOf = (counts: Map<string, number>, key: string) => Math.max(1, counts.get(key) ?? 0);
 
 /**
  * Cierra votaciones abiertas. Los presentes que quedan registrados son los del cierre si llegaron más después de abrir
@@ -169,8 +164,6 @@ function quorumOf(roll: RollPerson[], present: Set<string>) {
 }
 
 const minuteLabel = (m: CouncilMinute) => `Acta N° ${m.number}/${m.year}`;
-/** «Todos los votos…» → «todos los votos…» (para usarlo en medio de una frase). */
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 async function loadMinute(id: string) {
   const m = await CouncilMinute.findByPk(id);
@@ -189,7 +182,6 @@ function voteView(v: CouncilVote, names?: Map<string, string>) {
     description: v.description,
     options: v.options,
     anonymous: v.anonymous,
-    weighting: v.weighting as CouncilWeighting,
     status: v.status,
     openedAt: v.openedAt,
     closesAt: v.closesAt,
@@ -201,18 +193,16 @@ function voteView(v: CouncilVote, names?: Map<string, string>) {
     tallies: closed ? v.tallies : null,
     voters: names
       ? voters
-          .map((x) => ({ key: personKey(x), name: names.get(personKey(x)) ?? '—', weight: x.weight, via: x.via, choice: closed && !v.anonymous ? x.choice : null }))
+          .map((x) => ({ key: personKey(x), name: names.get(personKey(x)) ?? '—', via: x.via, choice: closed && !v.anonymous ? x.choice : null }))
           .sort((a, b) => a.name.localeCompare(b.name, 'es'))
       : undefined,
   };
 }
 
-/** «A favor 10 · En contra 2» (con lo que suman si pesa la asistencia). */
+/** «A favor 10 · En contra 2». */
 function resultLine(v: VoteView) {
   const t = (v.tallies ?? {}) as CouncilTallies;
-  const weighted = v.weighting === 'asistencia';
-  const pts = (n: number) => `${n} ${n === 1 ? 'punto' : 'puntos'}`;
-  return v.options.map((o) => `${o.label} ${t[o.key]?.count ?? 0}${weighted ? ` (${pts(t[o.key]?.weight ?? 0)})` : ''}`).join(' · ');
+  return v.options.map((o) => `${o.label} ${t[o.key]?.count ?? 0}`).join(' · ');
 }
 
 // ======================= La mesa =======================
@@ -427,7 +417,6 @@ councilRouter.post(
       description: d.description ?? null,
       options: d.options.map((label, i) => ({ key: `o${i + 1}`, label })),
       anonymous: d.anonymous,
-      weighting: d.weighting,
       openedAt: now,
       closesAt: new Date(now.getTime() + d.minutes * 60_000),
       padronCount: q.members,
@@ -440,7 +429,7 @@ councilRouter.post(
       action: 'create',
       entity: 'CouncilVote',
       entityId: v.id,
-      summary: `Votación abierta en el Consejo (${minuteLabel(m)}): «${d.title}» · ${d.anonymous ? 'secreta' : 'a la vista'} · ${lowerFirst(COUNCIL_WEIGHTING_LABELS[d.weighting])} · ${q.present} presentes de ${q.members}`,
+      summary: `Votación abierta en el Consejo (${minuteLabel(m)}): «${d.title}» · ${d.anonymous ? 'secreta' : 'a la vista'} · ${q.present} presentes de ${q.members}`,
     });
     res.status(201).json({ id: v.id });
   }),
@@ -572,8 +561,8 @@ async function minuteTexts(m: CouncilMinute) {
   const names = new Map(people.map((p) => [p.key, p.name]));
   const lines = votes.map((raw) => {
     const v = voteView(raw, names);
-    const how = `${v.anonymous ? 'secreta' : 'a la vista'}; ${lowerFirst(COUNCIL_WEIGHTING_LABELS[v.weighting])}`;
-    const who = !v.anonymous && v.voters?.length ? `\n  Votos: ${v.voters.map((x) => `${x.name}: ${v.options.find((o) => o.key === x.choice)?.label ?? '—'}${v.weighting === 'asistencia' ? ` (${x.weight})` : ''}`).join('; ')}.` : '';
+    const how = v.anonymous ? 'secreta' : 'a la vista';
+    const who = !v.anonymous && v.voters?.length ? `\n  Votos: ${v.voters.map((x) => `${x.name}: ${v.options.find((o) => o.key === x.choice)?.label ?? '—'}`).join('; ')}.` : '';
     return `• ${v.title} (${how}). Votaron ${v.votersCount} de ${v.presentCount} presentes. ${resultLine(v)}.${who}`;
   });
   return { attendees, lines, q };
@@ -679,7 +668,7 @@ councilRoomRouter.get(
   }),
 );
 
-/** La sala: el Consejo, mi presente y lo que vale mi voto, la votación abierta y los resultados. */
+/** La sala: el Consejo, mi presente, la votación abierta y los resultados. */
 councilRoomRouter.get(
   '/:minuteId',
   ah(async (req, res) => {
@@ -690,19 +679,18 @@ councilRoomRouter.get(
     const voter = await roomVoter(req, m, roll);
     const base = { minute: { id: m.id, title: m.title, date: m.date, label: `Consejo de Grupo del ${formatDate(m.date)}` }, sessionStatus: m.sessionStatus, signedIn: !!req.user };
     if (!voter?.inRoll || !voter.attendance) return res.json({ ...base, me: voter ? { name: voter.name, inRoll: voter.inRoll, present: false, via: voter.via } : null });
-    const [rows, votes, counts] = await Promise.all([
+    const [rows, votes] = await Promise.all([
       CouncilAttendance.findAll({ where: { minuteId: m.id }, attributes: ['adultId', 'memberId'] }),
       CouncilVote.findAll({ where: { minuteId: m.id }, order: [['openedAt', 'DESC']] }),
-      attendedCounts(m.date),
     ]);
     const mine = await CouncilVoteVoter.findAll({ where: { voteId: votes.map((v) => v.id), ...personWhere(voter) } });
     const counted = await CouncilVoteVoter.findAll({ where: { voteId: votes.map((v) => v.id) }, attributes: ['voteId'] });
     const open = votes.find((v) => v.status === 'abierta');
     const myOn = (v: CouncilVote) => mine.find((x) => x.voteId === v.id);
-    const view = (v: CouncilVote) => ({ ...voteView(v), votersCount: counted.filter((x) => x.voteId === v.id).length, voted: !!myOn(v), myChoice: myOn(v)?.choice ?? null, myWeight: myOn(v)?.weight ?? null });
+    const view = (v: CouncilVote) => ({ ...voteView(v), votersCount: counted.filter((x) => x.voteId === v.id).length, voted: !!myOn(v), myChoice: myOn(v)?.choice ?? null });
     res.json({
       ...base,
-      me: { name: voter.name, inRoll: true, present: true, via: voter.via, attended: counts.get(voter.key) ?? 1, weight: weightOf(counts, voter.key) },
+      me: { name: voter.name, inRoll: true, present: true, via: voter.via },
       quorum: quorumOf(roll, new Set(rows.map(personKey))),
       vote: open ? view(open) : null,
       results: votes.filter((v) => v.status === 'cerrada').map(view),
@@ -722,23 +710,20 @@ councilRoomRouter.post(
     if (!voter) throw forbidden('Entrá con tu cuenta o con el código que te dio la mesa');
     if (!voter.inRoll) throw forbidden('No figurás entre quienes integran el Consejo este año');
     if (!voter.attendance) throw badRequest('Primero dá el presente con el código de la pantalla');
-    const result = await sequelize.transaction(async (transaction) => {
+    await sequelize.transaction(async (transaction) => {
       const v = await CouncilVote.findOne({ where: { id: req.params.voteId, minuteId: m.id }, transaction, lock: transaction.LOCK.UPDATE });
       if (!v) throw notFound();
       if (v.status !== 'abierta' || Date.now() > v.closesAt.getTime() + GRACE_MS) throw badRequest('La votación ya cerró');
       if (!v.options.some((o) => o.key === choice)) throw badRequest('Esa opción no está en la votación');
       if (await CouncilVoteVoter.findOne({ where: { voteId: v.id, ...personWhere(voter) }, transaction })) throw badRequest('Ya votaste en esta votación');
-      const weight = v.weighting === 'asistencia' ? weightOf(await attendedCounts(m.date, transaction), voter.key) : 1;
       await CouncilVoteVoter.create(
-        { voteId: v.id, adultId: voter.adultId, memberId: voter.memberId, weight, choice: v.anonymous ? null : choice, via: voter.via, castByUserId: req.user?.id ?? null },
+        { voteId: v.id, adultId: voter.adultId, memberId: voter.memberId, choice: v.anonymous ? null : choice, via: voter.via, castByUserId: req.user?.id ?? null },
         { transaction },
       );
       const tallies = { ...(v.tallies ?? {}) };
-      const t = tallies[choice] ?? { count: 0, weight: 0 };
-      tallies[choice] = { count: t.count + 1, weight: t.weight + weight };
+      tallies[choice] = { count: (tallies[choice]?.count ?? 0) + 1 };
       await v.update({ tallies }, { transaction });
-      return { weight };
     });
-    res.json({ ok: true, weight: result.weight });
+    res.json({ ok: true });
   }),
 );

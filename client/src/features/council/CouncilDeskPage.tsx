@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { CheckCircle2, Clock, FileText, KeyRound, Maximize2, Play, Plus, RefreshCw, Square, Trash2, Vote } from 'lucide-react';
-import { COUNCIL_WEIGHTING_LABELS, formatDate } from '@shared';
+import { formatDate } from '@shared';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, ConfirmButton, Empty, ErrorBox, Loading, PageHeader, Tabs } from '../../components/ui';
@@ -119,8 +119,8 @@ export function CouncilDeskPage() {
       {!m.sessionStatus && manage ? (
         <div className="alert alert-info cv-intro">
           Al tocar <strong>Empezar el Consejo</strong> aparece un código con su QR: cada integrante lo escanea con el celular y queda presente. A quien no tiene cuenta le das un
-          código personal desde la lista. Con quórum (la mitad más uno) abrís las votaciones. También podés marcar la lista a mano, por ejemplo para cargar Consejos anteriores:
-          cuentan para el voto por asistencia.
+          código personal desde la lista. Con quórum (la mitad más uno) abrís las votaciones. También podés marcar la lista a mano, por ejemplo para cargar Consejos anteriores.
+          Cada presente tiene un voto y todos valen lo mismo.
         </div>
       ) : null}
 
@@ -202,8 +202,8 @@ export function CouncilDeskPage() {
           <Empty>No hay adultos con cargo en {m.year} ni representantes juveniles marcados.</Empty>
         )}
         <p className="muted cv-foot">
-          Integran el Consejo los adultos con cargo en {m.year} y los representantes juveniles. Al lado de cada uno, a cuántos Consejos vino en el último año (contando este): es
-          lo que vale su voto cuando el Consejo decide que pese la asistencia.
+          Integran el Consejo los adultos con cargo en {m.year} y los representantes juveniles. Al lado de cada uno, a cuántos Consejos vino en el último año (contando este). Es
+          solo para saberlo: todos los votos valen lo mismo.
         </p>
       </Card>
 
@@ -278,7 +278,7 @@ function LiveVote({
         <div>
           <div className="cv-live-title">{vote.title}</div>
           <div className="muted cv-meta">
-            {vote.anonymous ? 'Secreta' : 'A la vista'} · {COUNCIL_WEIGHTING_LABELS[vote.weighting]} · {vote.options.map((o) => o.label).join(' · ')}
+            {vote.anonymous ? 'Secreta' : 'A la vista'} · {vote.options.map((o) => o.label).join(' · ')}
           </div>
         </div>
         <div className={`cv-clock ${left < 30_000 ? 'soon' : ''}`} aria-live="polite">
@@ -361,7 +361,6 @@ function ClosedVote({
                 <span>{x.name}</span>
                 <span className="muted">
                   {vote.options.find((o) => o.key === x.choice)?.label ?? '—'}
-                  {vote.weighting === 'asistencia' ? ` · vale ${x.weight}` : ''}
                 </span>
               </li>
             ))}

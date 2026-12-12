@@ -742,7 +742,7 @@ export const HELP_INDEX: HelpEntry[] = [
     id: 'consejo-en-vivo',
     title: 'Consejo de Grupo: lista, quórum y votaciones',
     description:
-      'La mesa abre el Consejo y aparece un QR: los integrantes (adultos con cargo y representantes juveniles) lo escanean y quedan presentes. Con quórum (la mitad más uno) se vota desde el celular: secreta o a la vista, con todos los votos iguales o con más peso para quien vino a más Consejos.',
+      'La mesa abre el Consejo y aparece un QR: los integrantes (adultos con cargo y representantes juveniles) lo escanean y quedan presentes. Con quórum (la mitad más uno) se vota desde el celular: secreta o a la vista. Cada presente tiene un voto y todos valen lo mismo.',
     path: '/consejo',
     section: 'Grupo',
     keywords: ['consejo de grupo', 'votación', 'votar', 'quórum', 'quorum', 'lista', 'presentes', 'asistencia al consejo', 'elección', 'jefe de grupo', 'voto secreto', 'qr'],

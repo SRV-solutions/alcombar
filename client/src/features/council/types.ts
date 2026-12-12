@@ -1,10 +1,8 @@
-import type { CouncilWeighting } from '@shared';
-
 export interface CouncilOption {
   key: string;
   label: string;
 }
-export type Tallies = Record<string, { count: number; weight: number }>;
+export type Tallies = Record<string, { count: number }>;
 
 export interface CouncilVoteView {
   id: string;
@@ -12,7 +10,6 @@ export interface CouncilVoteView {
   description: string | null;
   options: CouncilOption[];
   anonymous: boolean;
-  weighting: CouncilWeighting;
   status: 'abierta' | 'cerrada';
   openedAt: string;
   closesAt: string;
@@ -24,7 +21,7 @@ export interface CouncilVoteView {
   /** Recién cuando cierra. */
   tallies: Tallies | null;
   /** Solo para la mesa: quién votó (y qué, si no es secreta). */
-  voters?: { key: string; name: string; weight: number; via: string; choice: string | null }[];
+  voters?: { key: string; name: string; via: string; choice: string | null }[];
 }
 
 export interface Quorum {
@@ -93,13 +90,12 @@ export interface CouncilRow {
 export interface RoomVote extends CouncilVoteView {
   voted: boolean;
   myChoice: string | null;
-  myWeight: number | null;
 }
 export interface RoomData {
   minute: { id: string; title: string; date: string; label: string };
   sessionStatus: 'abierta' | 'cerrada';
   signedIn: boolean;
-  me: { name: string; inRoll: boolean; present: boolean; via: 'cuenta' | 'codigo'; attended?: number; weight?: number } | null;
+  me: { name: string; inRoll: boolean; present: boolean; via: 'cuenta' | 'codigo' } | null;
   quorum?: Quorum;
   vote?: RoomVote | null;
   results?: RoomVote[];

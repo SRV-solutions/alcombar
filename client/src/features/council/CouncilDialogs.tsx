@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Plus, Trash2, Vote, X } from 'lucide-react';
-import { COUNCIL_VOTE_PRESETS, COUNCIL_WEIGHTING_LABELS, type CouncilWeighting } from '@shared';
+import { COUNCIL_VOTE_PRESETS } from '@shared';
 import { api, ApiError } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Button, Checkbox, Field, Input, Modal, Select, Textarea } from '../../components/ui';
@@ -99,7 +99,7 @@ export function PersonalCodeDialog({ minuteId, person, onClose, onDone }: { minu
 
 const MINUTES = [1, 2, 3, 5, 10, 15];
 
-/** Nueva votación: qué se vota, las opciones, si es secreta, cuánto vale cada voto y cuánto tiempo hay. */
+/** Nueva votación: qué se vota, las opciones, si es secreta y cuánto tiempo hay. Cada presente tiene un voto y todos valen 1. */
 export function NewVoteDialog({ data, onClose, onDone }: { data: DeskData; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [kind, setKind] = useState<'sino' | 'eleccion'>('sino');
@@ -107,12 +107,9 @@ export function NewVoteDialog({ data, onClose, onDone }: { data: DeskData; onClo
   const [description, setDescription] = useState('');
   const [options, setOptions] = useState<string[]>([...COUNCIL_VOTE_PRESETS.sino]);
   const [anonymous, setAnonymous] = useState(true);
-  const [weighting, setWeighting] = useState<CouncilWeighting>('igual');
   const [minutes, setMinutes] = useState(3);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const present = data.roll.filter((p) => p.present && p.inRoll);
-  const heavier = present.filter((p) => p.attended > 1).length;
   const names = useMemo(() => data.roll.filter((p) => p.inRoll).map((p) => p.name), [data.roll]);
 
   const pickKind = (k: 'sino' | 'eleccion') => {
@@ -128,7 +125,7 @@ export function NewVoteDialog({ data, onClose, onDone }: { data: DeskData; onClo
     if (clean.length < 2) return setError('Poné al menos dos opciones');
     setBusy(true);
     try {
-      await api.post(`/council/${data.minute.id}/votes`, { title, description, options: clean, anonymous, weighting, minutes });
+      await api.post(`/council/${data.minute.id}/votes`, { title, description, options: clean, anonymous, minutes });
       toast.ok('Votación abierta');
       onDone();
       onClose();
@@ -195,22 +192,6 @@ export function NewVoteDialog({ data, onClose, onDone }: { data: DeskData; onClo
           </div>
         </Field>
         <Checkbox label="Voto secreto: no queda registrado qué votó cada uno (sí quién votó)" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />
-        <fieldset className="cv-weighting">
-          <legend>Cuánto vale cada voto (lo decide el Consejo)</legend>
-          {(['igual', 'asistencia'] as const).map((w) => (
-            <label key={w} className={weighting === w ? 'on' : ''}>
-              <input type="radio" name="cv-weighting" checked={weighting === w} onChange={() => setWeighting(w)} />
-              <span>
-                <strong>{COUNCIL_WEIGHTING_LABELS[w]}</strong>
-                <span className="muted">
-                  {w === 'igual'
-                    ? 'Cada presente, un voto.'
-                    : `Cada uno suma un punto por Consejo al que vino en el último año, contando este (mínimo 1). Hoy ${heavier} de los ${present.length} presentes valen más de 1.`}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
         <Field label="Tiempo para votar">
           <Select value={String(minutes)} onChange={(e) => setMinutes(Number(e.target.value))} style={{ width: 'auto' }}>
             {MINUTES.map((m) => (
@@ -267,7 +248,7 @@ export function DeleteCouncilDialog({ data, onClose, onDone }: { data: DeskData;
     >
       <div className="stack" id="cv-delete">
         <p style={{ margin: 0 }}>
-          Es para limpiar pruebas. Este Consejo tiene {what}. <strong>No se puede deshacer</strong>, y lo que se borre deja de contar para el voto por asistencia.
+          Es para limpiar pruebas. Este Consejo tiene {what}. <strong>No se puede deshacer</strong>, y lo que se borre deja de contar en la asistencia de cada uno.
         </p>
         <fieldset className="cv-weighting">
           <legend>Qué se borra</legend>

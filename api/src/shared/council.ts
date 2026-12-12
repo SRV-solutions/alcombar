@@ -5,22 +5,12 @@ import { optStr, reqStr } from './schemas';
  * Consejo de Grupo en vivo: lista, quórum y votaciones desde la app.
  *  - Integran el Consejo los adultos con cargo ese año y los representantes juveniles marcados.
  *  - Quórum: la mitad más uno. Sin quórum no se abre una votación.
- *  - Cada votación: secreta o a la vista, con unos minutos para votar, y el Consejo decide si todos los votos valen lo
- *    mismo o si vale más el de quien vino a más Consejos (un punto por Consejo del último año, contando ese; mínimo 1).
+ *  - Cada votación: secreta o a la vista, con unos minutos para votar. Cada presente tiene un voto y todos valen 1.
  */
 export const councilQuorum = (members: number) => Math.floor(members / 2) + 1;
-/** Ventana para contar la asistencia que pesa en el voto. */
-export const COUNCIL_WEIGHT_WINDOW = 'el último año';
 export const COUNCIL_VOTE_MAX_MINUTES = 30;
 /** Cuánto vale un código personal (para quien no tiene cuenta) desde que la mesa lo da. */
 export const COUNCIL_CODE_HOURS = 4;
-
-export const COUNCIL_WEIGHTINGS = ['igual', 'asistencia'] as const;
-export type CouncilWeighting = (typeof COUNCIL_WEIGHTINGS)[number];
-export const COUNCIL_WEIGHTING_LABELS: Record<CouncilWeighting, string> = {
-  igual: 'Todos los votos valen lo mismo',
-  asistencia: 'Vale más el voto de quien vino a más Consejos',
-};
 
 /** Opciones listas para empezar: después se cambian. */
 export const COUNCIL_VOTE_PRESETS = {
@@ -45,7 +35,6 @@ export const councilVoteSchema = z.object({
     .max(20, 'Hasta 20 opciones')
     .refine((o) => new Set(o.map((x) => x.toLowerCase())).size === o.length, 'Hay opciones repetidas'),
   anonymous: z.boolean().default(true),
-  weighting: z.enum(COUNCIL_WEIGHTINGS).default('igual'),
   minutes: z.coerce.number().int().min(1, 'Al menos 1 minuto').max(COUNCIL_VOTE_MAX_MINUTES, `Hasta ${COUNCIL_VOTE_MAX_MINUTES} minutos`).default(3),
 });
 export type CouncilVoteInput = z.input<typeof councilVoteSchema>;
