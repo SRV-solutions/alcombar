@@ -48,6 +48,17 @@ export interface MovementRow {
   reversesId: string | null;
   voided: boolean;
   closed?: boolean;
+  /** Gasto que pagó un educador/a de su bolsillo y qué pasa con esa plata. */
+  paidByAdultId?: string | null;
+  reimbursement?: 'pendiente' | 'devuelto' | 'donado' | null;
+  reimbursedAt?: string | null;
+  /** Donación automática de un gasto que el educador/a no quiso que le devuelvan. */
+  donationOfId?: string | null;
+  paidBy?: { id: string; firstName: string; lastName: string } | null;
+  /** Gasto de campamento: línea del presupuesto, cuánto se compró y por qué salió distinto. */
+  campBudgetLineId?: string | null;
+  quantity?: number | null;
+  budgetNote?: string | null;
   account?: { id: string; name: string; unitId?: string | null } | null;
   category?: { id: string; name: string } | null;
   event?: { id: string; name: string } | null;

@@ -48,7 +48,7 @@ import {
   type CampType,
 } from '../shared';
 import { sequelize } from '../db';
-import { Adult, AdultCourse, Course, DocumentType, Member, MemberDocument, SmallGroup, Unit, User } from '../models';
+import { Adult, AdultAssignment, AdultCourse, Course, DocumentType, Member, MemberDocument, SmallGroup, Unit, User } from '../models';
 import { SignedAuthorization } from '../models/authorizations';
 import {
   Account,
@@ -744,8 +744,11 @@ campsRouter.get(
     const realExpense = round2(byRubro.reduce((s, r) => s + r.actual, 0));
     const expected = round2(legajo.filter((l) => l.kind === 'protagonista').reduce((s, l) => s + l.net, 0));
     const collected = round2(legajo.reduce((s, l) => s + (l.charge?.paid ?? 0), 0));
-    // Solo los movimientos de las cuentas que puede ver (todas, o las de su unidad)
-    const visible = await accountIdsFor(req.auth, 'view');
+    // Los movimientos del campamento los ven todos los que ven la plata de su unidad (o la del Grupo), aunque se hayan
+    // pagado con una cuenta del Grupo. Editar o borrar sigue siendo de quien maneja la cuenta.
+    const campMoneyUnits = [...new Set([...(camp.ownerUnitId ? [camp.ownerUnitId] : []), ...campUnitIds(camp)])];
+    const seesAllCampMoney = canGroupWide(req.auth, 'accounting', 'view') || campMoneyUnits.some((x) => can(req.auth, 'accounting', 'view', x));
+    const visible = seesAllCampMoney ? null : await accountIdsFor(req.auth, 'view');
     const movements = can(req.auth, 'accounting', 'view')
       ? await withClosedMonth(
           await Movement.findAll({
@@ -753,11 +756,57 @@ campsRouter.get(
             include: [
               { model: Account, as: 'account', attributes: ['id', 'name', 'unitId'] },
               { model: Category, as: 'category', attributes: ['id', 'name'] },
+              { model: Adult, as: 'paidBy', attributes: ['id', 'firstName', 'lastName'] },
             ],
             order: [['date', 'ASC'], ['createdAt', 'ASC']],
           }),
         )
       : [];
+    // Gastos (sin anulados): lo gastado en cada línea del presupuesto y lo que pusieron los educadores de su bolsillo
+    const expenses = await Movement.findAll({
+      where: { campId: camp.id, kind: 'egreso', voided: false, reversesId: null },
+      attributes: ['id', 'amount', 'campBudgetLineId', 'quantity', 'budgetNote', 'description', 'paidByAdultId', 'reimbursement', 'reimbursedAt', 'campRubro', 'accountId'],
+      include: [
+        { model: Adult, as: 'paidBy', attributes: ['id', 'firstName', 'lastName'] },
+        { model: Account, as: 'account', attributes: ['id', 'unitId'], paranoid: false },
+      ],
+    });
+    const budgetView = budgetLines.map((l) => {
+      const mine = expenses.filter((m) => m.campBudgetLineId === l.id);
+      const bought = mine.some((m) => m.quantity !== null) ? round2(mine.reduce((sum, m) => sum + (m.quantity ?? 0), 0)) : null;
+      return {
+        ...l.toJSON(),
+        spent: mine.length ? round2(mine.reduce((sum, m) => sum + m.amount, 0)) : null,
+        bought,
+        expenses: mine.length,
+        reasons: mine.filter((m) => m.budgetNote).map((m) => m.budgetNote as string),
+      };
+    });
+    const unlinked = expenses.filter((m) => !m.campBudgetLineId);
+    const reimbursements = [...new Set(expenses.filter((m) => m.paidByAdultId).map((m) => m.paidByAdultId as string))].map((adultId) => {
+      const mine = expenses.filter((m) => m.paidByAdultId === adultId);
+      const sum = (r: string) => round2(mine.filter((m) => m.reimbursement === r).reduce((t, m) => t + m.amount, 0));
+      const pend = mine.filter((m) => m.reimbursement === 'pendiente');
+      return {
+        adult: mine[0].paidBy ? { id: mine[0].paidBy.id, firstName: mine[0].paidBy.firstName, lastName: mine[0].paidBy.lastName } : { id: adultId, firstName: '—', lastName: '' },
+        pending: sum('pendiente'),
+        returned: sum('devuelto'),
+        donated: sum('donado'),
+        count: mine.length,
+        canSettle: (pend.length ? pend : mine.filter((m) => m.reimbursement === 'devuelto')).every((m) => can(req.auth, 'accounting', 'edit', m.account?.unitId ?? null)),
+      };
+    });
+    // Quién puede haber pagado un gasto de su bolsillo: los adultos inscriptos y los educadores de las unidades
+    const assigned = campMoneyUnits.length
+      ? await AdultAssignment.findAll({
+          where: { unitId: campMoneyUnits, year: Number(camp.startDate.slice(0, 4)) },
+          include: [{ model: Adult, as: 'adult', attributes: ['id', 'firstName', 'lastName', 'status'] }],
+        })
+      : [];
+    const payerMap = new Map<string, { id: string; firstName: string; lastName: string }>();
+    for (const e of enrollments) if (e.adult) payerMap.set(e.adult.id, { id: e.adult.id, firstName: e.adult.firstName, lastName: e.adult.lastName });
+    for (const a of assigned) if (a.adult && a.adult.status === 'alta') payerMap.set(a.adult.id, { id: a.adult.id, firstName: a.adult.firstName, lastName: a.adult.lastName });
+    const payers = [...payerMap.values()].sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
     const u = camp.ownerUnitId;
     const program = await campProgram(req.auth, camp);
     // Campamento del Grupo: los campamentos de las unidades que cuelgan de él, y para qué unidades puede armar uno
@@ -793,7 +842,10 @@ campsRouter.get(
       nights: campNights(camp.startDate, camp.endDate),
       units: (camp.campUnits ?? []).map((cu) => (cu as unknown as { unit: Unit }).unit).filter(Boolean),
       legajo,
-      budgetLines,
+      budgetLines: budgetView,
+      unlinkedExpense: { total: round2(unlinked.reduce((sum, m) => sum + m.amount, 0)), count: unlinked.length },
+      reimbursements,
+      payers,
       byRubro,
       menu,
       shopping,

@@ -65,6 +65,23 @@ export interface CampBudgetRow {
   quantity: number | null;
   perPerson: number | null;
   notes: string | null;
+  /** Lo gastado en esta línea (gastos enlazados; null = todavía nada). */
+  spent?: number | null;
+  /** Cuánto se compró (si los gastos lo dicen). */
+  bought?: number | null;
+  expenses?: number;
+  /** Por qué salió distinto (lo que anotaron en los gastos). */
+  reasons?: string[];
+}
+export interface CampReimbursement {
+  adult: { id: string; firstName: string; lastName: string };
+  /** Hay que devolverle. */
+  pending: number;
+  returned: number;
+  /** No quiso que se lo devuelvan. */
+  donated: number;
+  count: number;
+  canSettle: boolean;
 }
 export interface CampMenuRow {
   id: string;
@@ -115,6 +132,11 @@ export interface CampDetail {
   legajo: LegajoRow[];
   program: CampProgram;
   budgetLines: CampBudgetRow[];
+  /** Gastos que no están enlazados a ninguna línea del presupuesto. */
+  unlinkedExpense?: { total: number; count: number };
+  reimbursements?: CampReimbursement[];
+  /** Quién puede haber pagado un gasto de su bolsillo (adultos inscriptos y educadores de las unidades). */
+  payers?: { id: string; firstName: string; lastName: string }[];
   byRubro: { rubro: CampRubro; planned: number; actual: number }[];
   menu: CampMenuRow[];
   shopping: CampShoppingRow[];

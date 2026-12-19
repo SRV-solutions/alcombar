@@ -62,9 +62,13 @@
 .bud-calc-title { font-size: 0.85rem; font-weight: 600; }
 .bud-calc .hint { font-size: 0.8rem; color: var(--muted); }
 .bud-computed { padding: 8px 12px; border-radius: 8px; background: var(--primary-soft); font-variant-numeric: tabular-nums; }
+.bud-table .bud-spent-mini { display: none; margin-top: 4px; font-size: 0.85rem; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.bud-table .bud-spent-mini .bud-chip { margin-top: 3px; }
 @media (max-width: 700px) {
   .bud-table .bud-col { display: none; }
   .bud-table .bud-mini { display: block; }
+  .bud-table .bud-spent-col { display: none; }
+  .bud-table .bud-spent-mini { display: block; }
 }
 
 /* Campamento largo: grilla común del Grupo */
@@ -329,3 +333,31 @@
 .feedback-prev summary { cursor: pointer; font-weight: 600; }
 .feedback-prev-camp { margin-top: 0.75rem; }
 .feedback-prev-camp .feedback-list { margin-top: 0.4rem; }
+
+/* Presupuesto contra lo gastado: verde (igual o menos), amarillo (hasta 10 % más), rojo (más), gris (sin gastos) */
+.bud-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.bud-ok { background: color-mix(in srgb, var(--ok, #2e7d32) 16%, transparent); color: var(--ok, #2e7d32); border-color: color-mix(in srgb, var(--ok, #2e7d32) 35%, transparent); }
+.bud-warn.bud-chip, .bud-compare.bud-warn { background: color-mix(in srgb, var(--warn, #b26a00) 16%, transparent); color: var(--warn, #b26a00); border-color: color-mix(in srgb, var(--warn, #b26a00) 35%, transparent); }
+.bud-over { background: color-mix(in srgb, var(--danger, #c62828) 16%, transparent); color: var(--danger, #c62828); border-color: color-mix(in srgb, var(--danger, #c62828) 35%, transparent); }
+.bud-none { background: transparent; color: var(--muted); border-color: var(--border); font-weight: 500; }
+.bud-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 0.85rem; color: var(--muted); }
+.bud-legend { gap: 8px 16px; }
+.bud-key { display: inline-flex; align-items: center; gap: 6px; }
+.bud-unlinked { flex-basis: 100%; color: var(--text); }
+.bud-reason { color: var(--text); font-style: italic; }
+.bud-compare { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); }
+.bud-compare.bud-ok, .bud-compare.bud-over { border-width: 1px; }
+.bud-compare.bud-none { color: var(--text); }
+
+/* Lo que pusieron los educadores de su bolsillo */
+.reimb-intro { margin: 0 16px 8px; }
+.reimb-list { list-style: none; margin: 0; padding: 0; }
+.reimb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.reimb-who { flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; }
+.reimb-nums { flex: 2 1 240px; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.reimb-act { margin-left: auto; }
+@media (max-width: 700px) {
+  .reimb-act { width: 100%; }
+  .reimb-act > button { width: 100%; justify-content: center; }
+}
+.bud-table .bud-section .bud-chip { text-transform: none; letter-spacing: 0; }

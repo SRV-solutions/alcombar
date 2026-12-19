@@ -137,13 +137,19 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         }
       >
         {c.movements.length || c.canRecord ? (
-          <MovementsMini rows={c.movements} editLink={c.status !== 'rendido' ? { label: `Vinculado al campamento «${c.name}»` } : undefined} />
+          <MovementsMini
+            rows={c.movements}
+            editLink={c.status !== 'rendido' ? { label: `Vinculado al campamento «${c.name}»` } : undefined}
+            payers={c.payers}
+            budgetLines={c.budgetLines}
+          />
         ) : (
           <p className="muted" style={{ margin: 0 }}>
             Los gastos los carga Tesorería en Contabilidad vinculándolos a este campamento (con su rubro).
           </p>
         )}
       </Card>
+      {c.reimbursements?.length ? <ReimbursementsCard c={c} refetch={refetch} /> : null}
       <Card title="Rendición">
         <div className="form-grid">
           <Field label="Resultado, sobrantes y pendientes" full>
@@ -210,10 +216,89 @@ export function BudgetRenderTab({ c, refetch }: { c: CampDetail; refetch: Refetc
         <MovementDialog
           defaults={{ kind: mov, campId: c.id, campRubro: mov === 'egreso' ? 'otro' : '' }}
           lockLink={{ label: `Vinculado al campamento «${c.name}»` }}
+          payers={c.payers}
+          budgetLines={c.budgetLines}
           onClose={() => setMov(null)}
         />
       ) : null}
     </div>
+  );
+}
+
+/** Lo que pusieron los educadores de su bolsillo: cuánto hay que devolverle a cada uno (del fondo de la unidad) y quién lo donó. */
+function ReimbursementsCard({ c, refetch }: { c: CampDetail; refetch: Refetch }) {
+  const toast = useToast();
+  const rows = c.reimbursements ?? [];
+  const pending = rows.reduce((s, r) => s + r.pending, 0);
+  const settle = async (adultId: string, done: boolean) => {
+    try {
+      await api.post('/accounting/movements/reimburse', { adultId, campId: c.id, done });
+      toast.ok(done ? 'Anotado: ya se le devolvió' : 'Vuelve a figurar para devolver');
+      await refetch();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  return (
+    <Card title="Lo que pusieron los educadores de su bolsillo">
+      <p className="muted reimb-intro">
+        {pending > 0 ? (
+          <>
+            Hay que devolver <strong>{formatMoney(pending)}</strong> de la cuenta del gasto (el fondo de la unidad). Ya está descontado de esa cuenta: cuando se lo den, tocá «Ya se le devolvió».
+          </>
+        ) : (
+          'No queda nada por devolver.'
+        )}
+      </p>
+      <ul className="reimb-list" id="reimbursements">
+        {rows.map((r) => (
+          <li key={r.adult.id} className="reimb-row">
+            <div className="reimb-who">
+              <strong>
+                {r.adult.firstName} {r.adult.lastName}
+              </strong>
+              <span className="muted">{r.count === 1 ? '1 gasto' : `${r.count} gastos`}</span>
+            </div>
+            <div className="reimb-nums">
+              {r.pending ? (
+                <span>
+                  Hay que devolverle <strong className="money-out">{formatMoney(r.pending)}</strong>
+                </span>
+              ) : null}
+              {r.returned ? (
+                <span>
+                  Ya se le devolvió <strong>{formatMoney(r.returned)}</strong>
+                </span>
+              ) : null}
+              {r.donated ? (
+                <span>
+                  Lo donó <strong className="money-in">{formatMoney(r.donated)}</strong>
+                </span>
+              ) : null}
+            </div>
+            {r.canSettle && (r.pending || r.returned) ? (
+              <div className="reimb-act no-print">
+                {r.pending ? (
+                  <ConfirmButton
+                    variant="primary"
+                    title="Ya se le devolvió"
+                    message={`¿Ya se le devolvieron ${formatMoney(r.pending)} a ${r.adult.firstName} ${r.adult.lastName}?`}
+                    confirmLabel="Sí, ya se le devolvió"
+                    onConfirm={() => settle(r.adult.id, true)}
+                  >
+                    <CheckCircle2 /> Ya se le devolvió
+                  </ConfirmButton>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => settle(r.adult.id, false)} title="Si se marcó por error">
+                    <RotateCcw /> Deshacer
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

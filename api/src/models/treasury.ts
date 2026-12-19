@@ -93,6 +93,18 @@ export class Movement extends Model {
   declare programFundYear: number | null;
   declare voided: boolean;
   declare createdByUserId: string | null;
+  /** Gasto que pagó un educador/a de su bolsillo (null = salió de la cuenta). */
+  declare paidByAdultId: string | null;
+  /** pendiente = hay que devolvérselo de la cuenta del gasto; devuelto; donado = no quiere que se lo devuelvan. */
+  declare reimbursement: 'pendiente' | 'devuelto' | 'donado' | null;
+  declare reimbursedAt: string | null;
+  /** La donación automática (ingreso en la misma cuenta) del gasto que un educador/a no quiso que le devuelvan. */
+  declare donationOfId: string | null;
+  /** Gasto de campamento: la línea del presupuesto que cubre, cuánto se compró y por qué salió distinto. */
+  declare campBudgetLineId: string | null;
+  declare quantity: number | null;
+  declare budgetNote: string | null;
+  declare paidBy?: Adult | null;
   declare createdAt: Date;
   declare account?: Account;
   declare category?: Category | null;
@@ -111,6 +123,16 @@ Movement.init(
     reversesId: UUID,
     programFundYear: INTEGER,
     voided: { type: BOOLEAN, allowNull: false, defaultValue: false },
+    reimbursement: STRING(12),
+    reimbursedAt: DATEONLY,
+    quantity: {
+      type: DECIMAL(12, 3),
+      get(this: Model) {
+        const v = this.getDataValue('quantity' as never) as unknown;
+        return v === null || v === undefined ? null : Number(v);
+      },
+    },
+    budgetNote: STRING(300),
     ...soft,
   },
   { sequelize, tableName: 'transactions', modelName: 'Movement' },
@@ -692,6 +714,9 @@ Movement.belongsTo(GroupEvent, { as: 'event', foreignKey: 'eventId' });
 Movement.belongsTo(Camp, { as: 'camp', foreignKey: 'campId' });
 Movement.belongsTo(Payment, { as: 'payment', foreignKey: 'paymentId' });
 Movement.belongsTo(User, { as: 'createdBy', foreignKey: 'createdByUserId' });
+Movement.belongsTo(Adult, { as: 'paidBy', foreignKey: 'paidByAdultId' });
+Movement.belongsTo(Movement, { as: 'donationOf', foreignKey: 'donationOfId' });
+Movement.belongsTo(CampBudgetLine, { as: 'budgetLine', foreignKey: 'campBudgetLineId' });
 PeriodClose.belongsTo(User, { as: 'closedBy', foreignKey: 'closedByUserId' });
 Budget.hasMany(BudgetLine, { as: 'lines', foreignKey: 'budgetId' });
 Budget.belongsTo(User, { as: 'approvedBy', foreignKey: 'approvedByUserId' });

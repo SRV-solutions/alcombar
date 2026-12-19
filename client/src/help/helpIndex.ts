@@ -454,6 +454,26 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('camps', 'view'),
   },
   {
+    id: 'gasto-vs-presupuesto',
+    title: 'Gastos del campamento contra el presupuesto (colores)',
+    description:
+      'Al registrar un gasto del campamento elegí «¿De qué parte del presupuesto es?» (por ejemplo, Carne) y cuánto compraron: la app te muestra al momento si salió más caro o más barato, y podés anotar por qué. En el Presupuesto detallado cada línea sale en verde (igual o menos), amarillo (hasta 10 % más) o rojo (más de 10 % por encima), con lo que se compró y el porqué.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['gasto', 'presupuesto', 'nos pasamos', 'más caro', 'más barato', 'colores', 'rojo', 'verde', 'diferencia', 'gastado', 'por qué', 'rendición'],
+    show: can('camps', 'view'),
+  },
+  {
+    id: 'gasto-de-su-bolsillo',
+    title: 'Un educador pagó de su bolsillo: devolvérselo o que lo done',
+    description:
+      'Al registrar el gasto, en «¿Quién lo pagó?» elegí al educador o educadora y si hay que devolvérselo o lo dona. La cuenta es de donde se le devuelve (la caja de la unidad o fondo de rama) y ya queda descontado. En el campamento, «Lo que pusieron los educadores de su bolsillo» dice cuánto hay que devolverle a cada uno: cuando se lo den, tocá «Ya se le devolvió». Si lo dona, la caja no baja.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['pagó de su bolsillo', 'devolver', 'reintegro', 'reembolso', 'educador pagó', 'fondo de rama', 'dona', 'donación', 'no quiere que le paguen', 'quién lo pagó'],
+    show: can('camps', 'view'),
+  },
+  {
     id: 'caja-unidad',
     title: 'Caja de la unidad y fondo de programa',
     description:

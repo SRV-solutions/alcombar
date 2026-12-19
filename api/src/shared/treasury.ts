@@ -111,6 +111,22 @@ export function campNights(start: string, end: string): number {
   return Math.max(0, Math.round((b - a) / 86_400_000));
 }
 
+/** Gasto que puso un educador/a de su bolsillo: qué pasa con esa plata. */
+export const REIMBURSEMENTS = ['pendiente', 'devuelto', 'donado'] as const;
+export type Reimbursement = (typeof REIMBURSEMENTS)[number];
+export const REIMBURSEMENT_LABELS: Record<Reimbursement, string> = {
+  pendiente: 'Hay que devolvérselo',
+  devuelto: 'Ya se le devolvió',
+  donado: 'No quiere que se lo devuelvan (lo dona)',
+};
+export const reimburseSchema = z.object({
+  adultId: z.string().uuid(),
+  campId: optUuid,
+  /** true = ya se le devolvió; false = deshacer (vuelve a «hay que devolvérselo»). */
+  done: z.boolean().default(true),
+  date: optDate,
+});
+
 // ---------------- Esquemas ----------------
 const amount = z.coerce.number({ invalid_type_error: 'Monto inválido' }).min(0, 'No puede ser negativo').max(99_999_999, 'Monto demasiado grande');
 const positiveAmount = z.coerce.number({ invalid_type_error: 'Monto inválido' }).positive('Tiene que ser mayor a 0').max(99_999_999, 'Monto demasiado grande');
@@ -151,6 +167,22 @@ export const transactionSchema = z.object({
     .union([z.literal(''), z.enum(CAMP_RUBROS)])
     .nullish()
     .transform((v) => (v ? v : null)),
+  /** Gasto que pagó un educador/a de su bolsillo (vacío = salió de la cuenta). */
+  paidByAdultId: optUuid,
+  /** Si lo pagó un educador/a: hay que devolvérselo, ya se le devolvió o lo dona. */
+  reimbursement: z
+    .union([z.literal(''), z.enum(REIMBURSEMENTS)])
+    .nullish()
+    .transform((v) => (v ? v : null)),
+  /** Gasto de campamento: la línea del presupuesto que cubre. */
+  campBudgetLineId: optUuid,
+  /** Cuánto se compró (para comparar con la cantidad y el precio previstos). */
+  quantity: z
+    .union([z.literal(''), z.coerce.number().positive('Tiene que ser mayor a 0').max(9_999_999)])
+    .nullish()
+    .transform((v) => (v === '' || v === undefined || v === null ? null : v)),
+  /** Por qué salió más caro o más barato de lo previsto. */
+  budgetNote: optStr(300),
 });
 export const accountTransferSchema = z.object({
   date: reqDate,

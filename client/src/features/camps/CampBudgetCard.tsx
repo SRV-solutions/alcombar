@@ -7,7 +7,7 @@ import { api } from '../../lib/api';
 import { applyServerErrors } from '../../lib/forms';
 import { useToast } from '../../lib/toast';
 import { Button, Card, ConfirmButton, Empty, Field, Input, Modal, Select, Textarea } from '../../components/ui';
-import { Money } from '../accounting/common';
+import { budgetStatus, Money } from '../accounting/common';
 import type { CampBudgetRow, CampDetail } from './types';
 
 type Refetch = () => unknown;
@@ -54,6 +54,30 @@ export function CampBudgetCard({ c, refetch, editable }: { c: CampDetail; refetc
   }, [lines]);
   const sections = [...new Set([...groups.map((g) => g.section).filter((s): s is string => !!s), ...SECTIONS])];
   const total = lines.reduce((s, l) => s + l.planned, 0);
+  // Lo gastado en cada línea (gastos enlazados al presupuesto) y cuánto de más o de menos
+  const anySpent = lines.some((l) => l.spent !== null && l.spent !== undefined) || (c.unlinkedExpense?.count ?? 0) > 0;
+  const spentTotal = lines.reduce((s, l) => s + (l.spent ?? 0), 0);
+  const sumSpent = (rows: CampBudgetRow[]) => (rows.some((l) => l.spent !== null && l.spent !== undefined) ? rows.reduce((s, l) => s + (l.spent ?? 0), 0) : null);
+  const Diff = ({ planned, spent }: { planned: number; spent: number | null | undefined }) => {
+    const st = budgetStatus(planned, spent);
+    if (st === 'none') return <span className="bud-chip bud-none">sin gastos</span>;
+    const d = Math.round(((spent ?? 0) - planned) * 100) / 100;
+    return (
+      <span className={`bud-chip bud-${st}`} title={st === 'ok' ? 'Igual o menos que lo previsto' : st === 'warn' ? 'Hasta un 10 % más que lo previsto' : 'Más de un 10 % por encima de lo previsto'}>
+        {Math.abs(d) < 0.005 ? 'justo' : d < 0 ? `${money(-d)} menos` : `${money(d)} más`}
+      </span>
+    );
+  };
+  // En el celular, lo gastado y el color van debajo del total (no entran las dos columnas)
+  const SpentMini = ({ planned, spent }: { planned: number; spent: number | null | undefined }) =>
+    spent === null || spent === undefined ? null : (
+      <div className="bud-spent-mini">
+        <span className="muted">gastado</span> <Money value={spent} />
+        <div>
+          <Diff planned={planned} spent={spent} />
+        </div>
+      </div>
+    );
   // Líneas calculadas por persona cuya cantidad ya no coincide con los inscriptos de hoy
   const outdated = people ? lines.filter((l) => l.perPerson && forPeople(l.perPerson, people) !== l.quantity) : [];
   const recalc = async () => {
@@ -96,6 +120,12 @@ export function CampBudgetCard({ c, refetch, editable }: { c: CampDetail; refetc
               <th className="num bud-col">Precio unitario</th>
               <th className="num bud-col">Cantidad</th>
               <th className="num">Total</th>
+              {anySpent ? (
+                <>
+                  <th className="num bud-spent-col">Gastado</th>
+                  <th className="num bud-spent-col">Diferencia</th>
+                </>
+              ) : null}
               <th className="no-print" />
             </tr>
           </thead>
@@ -109,7 +139,14 @@ export function CampBudgetCard({ c, refetch, editable }: { c: CampDetail; refetc
                     <td className="bud-col" />
                     <td className="num">
                       <Money value={g.rows.reduce((s, l) => s + l.planned, 0)} />
+                      {anySpent ? <SpentMini planned={g.rows.reduce((s, l) => s + l.planned, 0)} spent={sumSpent(g.rows)} /> : null}
                     </td>
+                    {anySpent ? (
+                      <>
+                        <td className="num bud-spent-col">{sumSpent(g.rows) !== null ? <Money value={sumSpent(g.rows)!} /> : null}</td>
+                        <td className="num bud-spent-col">{sumSpent(g.rows) !== null ? <Diff planned={g.rows.reduce((s, l) => s + l.planned, 0)} spent={sumSpent(g.rows)} /> : null}</td>
+                      </>
+                    ) : null}
                     <td className="no-print" />
                   </tr>
                 ) : null}
@@ -133,10 +170,29 @@ export function CampBudgetCard({ c, refetch, editable }: { c: CampDetail; refetc
                           </div>
                         ) : null}
                         {l.notes ? <div className="muted bud-note">{l.notes}</div> : null}
+                        {l.bought !== null && l.bought !== undefined ? (
+                          <div className="muted bud-note">
+                            Se compró {qty(l.bought)}
+                            {l.quantity !== null ? ` de ${qty(l.quantity)}` : ''}
+                            {l.unitPrice !== null && l.spent && l.bought ? ` · a ${money(Math.round((l.spent / l.bought) * 100) / 100)} c/u (previsto ${money(l.unitPrice)})` : ''}
+                          </div>
+                        ) : null}
+                        {l.reasons?.length ? <div className="bud-note bud-reason">Por qué: {l.reasons.join(' · ')}</div> : null}
                       </td>
                       <td className="num bud-col">{money(l.unitPrice) || <span className="muted">—</span>}</td>
                       <td className="num bud-col">{qty(l.quantity) || <span className="muted">—</span>}</td>
-                      <td className="num">{noPrice ? <span className="bud-warn">falta el precio</span> : <Money value={l.planned} />}</td>
+                      <td className="num">
+                        {noPrice ? <span className="bud-warn">falta el precio</span> : <Money value={l.planned} />}
+                        {anySpent ? <SpentMini planned={l.planned} spent={l.spent} /> : null}
+                      </td>
+                      {anySpent ? (
+                        <>
+                          <td className="num bud-spent-col">{l.spent !== null && l.spent !== undefined ? <Money value={l.spent} /> : <span className="muted">—</span>}</td>
+                          <td className="num bud-spent-col">
+                            <Diff planned={l.planned} spent={l.spent} />
+                          </td>
+                        </>
+                      ) : null}
                       <td className="num nowrap no-print">
                         {editable ? (
                           <>
@@ -176,12 +232,44 @@ export function CampBudgetCard({ c, refetch, editable }: { c: CampDetail; refetc
               <td className="bud-col" />
               <td className="num">
                 <Money value={total} strong />
+                {anySpent ? <SpentMini planned={total} spent={spentTotal} /> : null}
               </td>
+              {anySpent ? (
+                <>
+                  <td className="num bud-spent-col">
+                    <Money value={spentTotal} strong />
+                  </td>
+                  <td className="num bud-spent-col">
+                    <Diff planned={total} spent={spentTotal} />
+                  </td>
+                </>
+              ) : null}
               <td className="no-print" />
             </tr>
           </tbody>
         </table>
       )}
+      {lines.length && anySpent ? (
+        <div className="bud-legend">
+          <span className="bud-key">
+            <span className="bud-chip bud-ok">verde</span> igual o menos de lo previsto
+          </span>
+          <span className="bud-key">
+            <span className="bud-chip bud-warn">amarillo</span> hasta un 10 % más
+          </span>
+          <span className="bud-key">
+            <span className="bud-chip bud-over">rojo</span> más de un 10 % por encima
+          </span>
+          <span className="bud-key">
+            <span className="bud-chip bud-none">gris</span> todavía sin gastos
+          </span>
+          {c.unlinkedExpense?.count ? (
+            <span className="bud-unlinked">
+              Además hay {c.unlinkedExpense.count === 1 ? '1 gasto que no está' : `${c.unlinkedExpense.count} gastos que no están`} en el presupuesto: <strong>{money(c.unlinkedExpense.total)}</strong>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {lines.length ? (
         <div className="bud-foot">
           {members ? (

@@ -25,6 +25,7 @@ import {
   paymentSchema,
   periodCloseSchema,
   programFundDeliverSchema,
+  reimburseSchema,
   round2,
   todayIso,
   transactionSchema,
@@ -34,12 +35,13 @@ import {
   type ChargeConcept,
 } from '../shared';
 import { sequelize } from '../db';
-import { Guardian, Member, MemberGuardian, Role, Unit, User, UserRole } from '../models';
+import { Adult, AdultAssignment, Guardian, Member, MemberGuardian, Role, Unit, User, UserRole } from '../models';
 import {
   Account,
   Budget,
   BudgetLine,
   Camp,
+  CampBudgetLine,
   Category,
   Charge,
   FeePlan,
@@ -112,6 +114,7 @@ const movementInclude = [
   { model: Camp, as: 'camp', attributes: ['id', 'name'] },
   { model: Payment, as: 'payment', attributes: ['id', 'receiptNumber', 'memberId'] },
   { model: User, as: 'createdBy', attributes: ['id', 'name'] },
+  { model: Adult, as: 'paidBy', attributes: ['id', 'firstName', 'lastName'] },
 ];
 
 /** Recalcula lo pagado y el estado de un cargo a partir de sus imputaciones (de pagos no anulados). */
@@ -360,16 +363,60 @@ accountingRouter.get(
   }),
 );
 
-/** Un gasto de campamento siempre lleva rubro (por defecto "otro"); un ingreso nunca. */
-const withRubro = <T extends { kind: string; campId: string | null; campRubro: string | null }>(d: T): T => ({
-  ...d,
-  campRubro: d.campId ? (d.kind === 'egreso' ? d.campRubro ?? 'otro' : null) : null,
-});
+/**
+ * Un gasto de campamento siempre lleva rubro (por defecto "otro"); un ingreso nunca.
+ * Solo un gasto puede haberlo pagado un educador/a de su bolsillo (y entonces, por defecto, hay que devolvérselo).
+ */
+const withRubro = <
+  T extends { kind: string; campId: string | null; campRubro: string | null; paidByAdultId?: string | null; reimbursement?: string | null; campBudgetLineId?: string | null; quantity?: number | null },
+>(
+  d: T,
+): T => {
+  const paidBy = d.kind === 'egreso' ? d.paidByAdultId ?? null : null;
+  const line = d.kind === 'egreso' && d.campId ? d.campBudgetLineId ?? null : null;
+  return {
+    ...d,
+    campRubro: d.campId ? (d.kind === 'egreso' ? d.campRubro ?? 'otro' : null) : null,
+    paidByAdultId: paidBy,
+    reimbursement: paidBy ? d.reimbursement ?? 'pendiente' : null,
+    campBudgetLineId: line,
+    quantity: line ? d.quantity ?? null : null,
+  };
+};
+
+/**
+ * Si el educador/a no quiere que le devuelvan lo que puso, el gasto lleva una donación suya (un ingreso en la misma
+ * cuenta): la caja no baja y el campamento o evento muestra el gasto y quién lo donó. Si cambia de idea, se borra.
+ */
+async function syncDonation(m: Movement, transaction: SqlTx) {
+  const leg = await Movement.findOne({ where: { donationOfId: m.id }, transaction });
+  if (m.reimbursement === 'donado' && m.paidByAdultId && !m.voided) {
+    const [adult, cat] = await Promise.all([
+      Adult.findByPk(m.paidByAdultId, { attributes: ['firstName', 'lastName'], transaction }),
+      Category.findOne({ where: { code: 'donaciones' }, attributes: ['id'], transaction }),
+    ]);
+    const values = {
+      date: m.date,
+      kind: 'ingreso',
+      accountId: m.accountId,
+      categoryId: cat?.id ?? null,
+      amount: m.amount,
+      description: `Donación de ${adult ? `${adult.firstName} ${adult.lastName}` : 'un educador/a'}: ${m.description || 'gasto'}`.slice(0, 300),
+      eventId: m.eventId,
+      campId: m.campId,
+      campRubro: null,
+      donationOfId: m.id,
+      createdByUserId: currentContext().userId,
+    };
+    if (leg) await leg.update(values, { transaction });
+    else await Movement.create(values, { transaction });
+  } else if (leg) await leg.destroy({ transaction });
+}
 
 async function validateRefs(
   req: Request,
   action: Action,
-  data: { accountId: string; categoryId?: string | null; kind?: string; eventId?: string | null; campId?: string | null },
+  data: { accountId: string; categoryId?: string | null; kind?: string; eventId?: string | null; campId?: string | null; paidByAdultId?: string | null; campBudgetLineId?: string | null; campRubro?: string | null },
 ) {
   assertAccount(req.auth, action, await accountOr400(data.accountId));
   if (data.categoryId) {
@@ -379,6 +426,13 @@ async function validateRefs(
   }
   if (data.eventId && !(await GroupEvent.findByPk(data.eventId))) throw badRequest('Revisá los datos', { eventId: 'Evento inexistente' });
   if (data.campId && !(await Camp.findByPk(data.campId))) throw badRequest('Revisá los datos', { campId: 'Campamento inexistente' });
+  if (data.paidByAdultId && !(await Adult.findByPk(data.paidByAdultId, { attributes: ['id'] }))) throw badRequest('Revisá los datos', { paidByAdultId: 'Elegí quién lo pagó' });
+  // La línea del presupuesto tiene que ser de ese campamento; el gasto toma su rubro
+  if (data.campBudgetLineId) {
+    const line = await CampBudgetLine.findByPk(data.campBudgetLineId, { attributes: ['id', 'campId', 'rubro'] });
+    if (!line || line.campId !== data.campId) throw badRequest('Revisá los datos', { campBudgetLineId: 'Esa línea es de otro presupuesto' });
+    data.campRubro = line.rubro;
+  }
 }
 
 accountingRouter.post(
@@ -388,7 +442,14 @@ accountingRouter.post(
     const data = withRubro(parse(transactionSchema, req.body));
     await validateRefs(req, 'create', data);
     await assertOpen(data.date);
-    const m = await Movement.create({ ...data, createdByUserId: currentContext().userId });
+    const m = await sequelize.transaction(async (transaction) => {
+      const created = await Movement.create(
+        { ...data, reimbursedAt: data.reimbursement === 'devuelto' ? data.date : null, createdByUserId: currentContext().userId },
+        { transaction },
+      );
+      await syncDonation(created, transaction);
+      return created;
+    });
     res.status(201).json(m);
   }),
 );
@@ -400,6 +461,7 @@ async function editableMovement(req: Request, action: Action) {
   if (m.voided || m.reversesId) throw badRequest('Un movimiento anulado (o una anulación) no se modifica');
   if (m.paymentId) throw badRequest('Es el ingreso de un pago: para corregirlo anulá el pago desde la cuenta del protagonista');
   if (m.transferGroup) throw badRequest('Es una transferencia: para corregirla usá "Anular"');
+  if (m.donationOfId) throw badRequest('Es la donación de un gasto que pagó un educador/a: se cambia desde ese gasto');
   await assertOpen(m.date);
   return m;
 }
@@ -412,7 +474,11 @@ accountingRouter.put(
     const data = withRubro(parse(transactionSchema, req.body));
     await validateRefs(req, 'edit', data);
     await assertOpen(data.date);
-    await m.update(data);
+    const reimbursedAt = data.reimbursement === 'devuelto' ? (m.reimbursement === 'devuelto' && m.reimbursedAt ? m.reimbursedAt : todayIso()) : null;
+    await sequelize.transaction(async (transaction) => {
+      await m.update({ ...data, reimbursedAt }, { transaction });
+      await syncDonation(m, transaction);
+    });
     res.json(m);
   }),
 );
@@ -422,7 +488,10 @@ accountingRouter.delete(
   authorize('accounting', 'delete'),
   ah(async (req, res) => {
     const m = await editableMovement(req, 'delete');
-    await m.destroy();
+    await sequelize.transaction(async (transaction) => {
+      await Movement.destroy({ where: { donationOfId: m.id }, transaction });
+      await m.destroy({ transaction });
+    });
     res.json({ ok: true });
   }),
 );
@@ -436,6 +505,7 @@ accountingRouter.post(
     const m = await Movement.findByPk(req.params.id);
     if (!m) throw notFound();
     if (m.paymentId) throw badRequest('Es el ingreso de un pago: anulá el pago desde la cuenta del protagonista');
+    if (m.donationOfId) throw badRequest('Es la donación de un gasto que pagó un educador/a: anulá el gasto y se anula con él');
     // Hay que poder manejar todas las cuentas que toca (en una transferencia, las dos)
     const legAccounts = m.transferGroup
       ? (await Movement.findAll({ where: { transferGroup: m.transferGroup, reversesId: null }, attributes: ['accountId'] })).map((x) => x.accountId)
@@ -443,9 +513,46 @@ accountingRouter.post(
     for (const a of await Account.findAll({ where: { id: legAccounts }, attributes: ['id', 'unitId'], paranoid: false })) assertAccount(req.auth, 'edit', a);
     await sequelize.transaction(async (transaction) => {
       const legs = m.transferGroup ? await Movement.findAll({ where: { transferGroup: m.transferGroup, reversesId: null }, transaction }) : [m];
+      // Si el gasto lo donó un educador/a, la donación se anula con él
+      legs.push(...(await Movement.findAll({ where: { donationOfId: m.id, voided: false, reversesId: null }, transaction })));
       for (const leg of legs) await reverseMovement(leg, date, data.reason, transaction);
     });
     res.json({ ok: true });
+  }),
+);
+
+/** Lo que puso un educador/a de su bolsillo: marcar que ya se le devolvió (o deshacerlo). */
+accountingRouter.post(
+  '/movements/reimburse',
+  authorize('accounting', 'edit'),
+  ah(async (req, res) => {
+    const d = parse(reimburseSchema, req.body);
+    const rows = await Movement.findAll({
+      where: { paidByAdultId: d.adultId, kind: 'egreso', voided: false, reversesId: null, reimbursement: d.done ? 'pendiente' : 'devuelto', ...(d.campId ? { campId: d.campId } : {}) },
+      include: [{ model: Account, as: 'account', attributes: ['id', 'unitId'], paranoid: false }],
+    });
+    if (!rows.length) throw badRequest(d.done ? 'No tiene nada pendiente de devolver' : 'No hay nada para deshacer');
+    for (const m of rows) assertAccount(req.auth, 'edit', m.account ?? { unitId: null });
+    const date = d.date ?? todayIso();
+    await sequelize.transaction(async (transaction) => {
+      for (const m of rows) await m.update({ reimbursement: d.done ? 'devuelto' : 'pendiente', reimbursedAt: d.done ? date : null }, { transaction });
+    });
+    res.json({ ok: true, count: rows.length, total: round2(rows.reduce((s, m) => s + m.amount, 0)) });
+  }),
+);
+
+/** A quién se le puede anotar un gasto pagado de su bolsillo: los adultos en actividad (los de una unidad, si se pide). */
+accountingRouter.get(
+  '/payers',
+  authorize('accounting', 'view'),
+  ah(async (req, res) => {
+    const unitId = String(req.query.unitId ?? '');
+    const where: WhereOptions = { status: 'alta' };
+    const rows = await Adult.findAll({ where, attributes: ['id', 'firstName', 'lastName'], order: [['lastName', 'ASC'], ['firstName', 'ASC']] });
+    if (!unitId) return res.json(rows);
+    const year = Number(todayIso().slice(0, 4));
+    const ids = new Set((await AdultAssignment.findAll({ where: { unitId, year }, attributes: ['adultId'] })).map((a) => a.adultId));
+    res.json(rows.filter((a) => ids.has(a.id)));
   }),
 );
 

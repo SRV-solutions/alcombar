@@ -51,3 +51,16 @@
 /* Cuentas agrupadas por dueña (Grupo / cada unidad) */
 .acc-owner-row th { text-align: left; font-weight: 600; font-size: 0.85rem; padding-top: 14px; border-bottom: 1px solid var(--border); }
 .acc-owner-row th .muted { font-weight: 400; }
+
+/* Gastos que pagó un educador/a de su bolsillo */
+.mv-sub { font-size: 0.82rem; }
+.mv-paid-pendiente { color: var(--warn); }
+.mv-paid-devuelto { color: var(--muted); }
+.mv-paid-donado { color: var(--ok); }
+
+/* En el celular, la categoría y la cuenta van debajo de la descripción (así el monto entra) */
+.mv-mini { display: none; }
+@media (max-width: 700px) {
+  .table .mv-col { display: none; }
+  .mv-mini { display: block; }
+}
