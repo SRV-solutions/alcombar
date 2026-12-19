@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, Car, MapPin, Plus } from 'lucide-react';
@@ -26,21 +26,33 @@ export const useCampSites = () => useQuery({ queryKey: ['camp-sites'], queryFn: 
 export function CampsPage() {
   const { unitsWith } = useAuth();
   const navigate = useNavigate();
-  const [year, setYear] = useState(new Date().getFullYear());
+  // 0 = todos los años (por defecto: se ven todos, separados por año)
+  const [year, setYear] = useState(0);
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
   const [modelDay, setModelDay] = useState(false);
   const [vehicle, setVehicle] = useState(false);
   // En vivo: si Jefatura cambia el campamento del Grupo, los de las unidades se ven actualizados sin recargar
   const q = useQuery({
-    queryKey: ['camps', year, status],
-    queryFn: () => api.get<CampListItem[]>(`/camps${qs({ year, status })}`),
+    queryKey: ['camps', 'all', status],
+    queryFn: () => api.get<CampListItem[]>(`/camps${qs({ status })}`),
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
   const createUnits = unitsWith('camps', 'create');
   const canCreate = createUnits === 'all' || createUnits.length > 0;
   const current = new Date().getFullYear();
+  const yearOf = (c: CampListItem) => Number(c.startDate.slice(0, 4));
+  // Los años que tienen campamentos (y el actual), del más nuevo al más viejo
+  const years = [...new Set([current, ...(q.data ?? []).map(yearOf)])].sort((a, b) => b - a);
+  const rows = (q.data ?? []).filter((c) => !year || yearOf(c) === year);
+  const groups: { year: number; camps: CampListItem[] }[] = [];
+  for (const c of rows) {
+    const y = yearOf(c);
+    const last = groups[groups.length - 1];
+    if (last && last.year === y) last.camps.push(c);
+    else groups.push({ year: y, camps: [c] });
+  }
   return (
     <>
       <PageHeader
@@ -66,8 +78,9 @@ export function CampsPage() {
         }
       />
       <div className="toolbar">
-        <Select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Año">
-          {Array.from({ length: 5 }, (_, i) => current + 1 - i).map((y) => (
+        <Select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Año" id="camps-year">
+          <option value={0}>Todos los años</option>
+          {years.map((y) => (
             <option key={y} value={y}>
               {y}
             </option>
@@ -89,49 +102,66 @@ export function CampsPage() {
           <div className="card-body">
             <ErrorBox error={q.error} />
           </div>
-        ) : !q.data?.length ? (
-          <Empty>No hay campamentos ni salidas en {year}.</Empty>
+        ) : !rows.length ? (
+          <Empty>{year ? `No hay campamentos ni salidas en ${year}.` : 'Todavía no hay campamentos ni salidas.'}</Empty>
         ) : (
           <table className="table" id="camps-table">
             <thead>
               <tr>
                 <th>Campamento</th>
                 <th>Fechas</th>
-                <th>Unidades</th>
-                <th>Lugar</th>
-                <th className="num">Inscriptos</th>
-                <th>Estado</th>
+                <th className="camp-col">Unidades</th>
+                <th className="camp-col">Lugar</th>
+                <th className="num camp-col">Inscriptos</th>
+                <th className="camp-col">Estado</th>
               </tr>
             </thead>
             <tbody>
-              {q.data.map((c) => (
-                <tr key={c.id} className="clickable" onClick={() => navigate(`/campamentos/${c.id}`)}>
-                  <td>
-                    <strong>{c.name}</strong>
-                    <div className="muted">
-                      {CAMP_TYPE_LABELS[c.type]}
-                      {c.parentCampId ? ' · sigue al del Grupo' : ''}
-                      {c.responsible ? ` · ${adultName(c.responsible)}` : ''}
-                    </div>
-                  </td>
-                  <td className="nowrap">
-                    {campDates(c.startDate, c.endDate)}
-                    <div className="muted">{c.nights === 1 ? '1 noche' : `${c.nights} noches`}</div>
-                  </td>
-                  <td>
-                    <div className="row" style={{ gap: 4 }}>
-                      {c.units.length ? c.units.map((u) => <UnitBadge key={u.id} unit={u} short />) : <Badge tone="bordo">Grupo</Badge>}
-                    </div>
-                  </td>
-                  <td>{c.place ?? <span className="muted">—</span>}</td>
-                  <td className="num nowrap">
-                    {c.enrolled.members}
-                    {c.enrolled.adults ? <span className="muted"> + {c.enrolled.adults} ad.</span> : null}
-                  </td>
-                  <td>
-                    <Badge tone={CAMP_STATUS_TONE[c.status]}>{CAMP_STATUS_LABELS[c.status]}</Badge>
-                  </td>
-                </tr>
+              {groups.map((g) => (
+                <Fragment key={g.year}>
+                  <tr className="camp-year-row" aria-label={`Año ${g.year}`}>
+                    <td colSpan={6}>
+                      <span className="camp-year">{g.year}</span>
+                      <span className="muted camp-year-count">{g.camps.length === 1 ? '1 campamento o salida' : `${g.camps.length} campamentos y salidas`}</span>
+                    </td>
+                  </tr>
+                  {g.camps.map((c) => {
+                    const units = c.units.length ? c.units.map((u) => <UnitBadge key={u.id} unit={u} short />) : <Badge tone="bordo">Grupo</Badge>;
+                    const status = <Badge tone={CAMP_STATUS_TONE[c.status]}>{CAMP_STATUS_LABELS[c.status]}</Badge>;
+                    return (
+                      <tr key={c.id} className="clickable" onClick={() => navigate(`/campamentos/${c.id}`)}>
+                        <td>
+                          <strong>{c.name}</strong>
+                          <div className="muted">
+                            {CAMP_TYPE_LABELS[c.type]}
+                            {c.parentCampId ? ' · sigue al del Grupo' : ''}
+                            {c.responsible ? ` · ${adultName(c.responsible)}` : ''}
+                          </div>
+                          {/* En el celular: unidades y estado debajo del nombre (las columnas no entran) */}
+                          <div className="row camp-mini" style={{ gap: 4 }}>
+                            {units}
+                            {status}
+                          </div>
+                        </td>
+                        <td className="nowrap">
+                          {campDates(c.startDate, c.endDate)}
+                          <div className="muted">{c.nights === 1 ? '1 noche' : `${c.nights} noches`}</div>
+                        </td>
+                        <td className="camp-col">
+                          <div className="row" style={{ gap: 4 }}>
+                            {units}
+                          </div>
+                        </td>
+                        <td className="camp-col">{c.place ?? <span className="muted">—</span>}</td>
+                        <td className="num nowrap camp-col">
+                          {c.enrolled.members}
+                          {c.enrolled.adults ? <span className="muted"> + {c.enrolled.adults} ad.</span> : null}
+                        </td>
+                        <td className="camp-col">{status}</td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
               ))}
             </tbody>
           </table>

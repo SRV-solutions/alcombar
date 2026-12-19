@@ -361,3 +361,14 @@
   .reimb-act > button { width: 100%; justify-content: center; }
 }
 .bud-table .bud-section .bud-chip { text-transform: none; letter-spacing: 0; }
+
+/* Lista de campamentos: separador de cada año (línea punteada con el año) */
+.table tr.camp-year-row td { border-top: 2px dashed var(--border); border-bottom: none; padding: 16px 12px 6px; background: transparent; }
+.table tbody tr.camp-year-row:first-child td { border-top: none; padding-top: 10px; }
+.camp-year { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.02em; margin-right: 10px; }
+.camp-year-count { font-size: 0.85rem; }
+.camp-mini { display: none; margin-top: 6px; flex-wrap: wrap; }
+@media (max-width: 700px) {
+  #camps-table .camp-col { display: none; }
+  #camps-table .camp-mini { display: flex; }
+}
