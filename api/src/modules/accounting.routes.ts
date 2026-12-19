@@ -49,6 +49,7 @@ import {
   MemberFeeSetting,
   Movement,
   NATURE,
+  FamilyPerson,
   Payment,
   PaymentAllocation,
   PeriodClose,
@@ -60,6 +61,7 @@ import { programFund, unitForecast } from '../lib/unitBox';
 import { currentContext } from '../lib/context';
 import { sendCsv, toCsv } from '../lib/csv';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
+import { assertOpen, isClosed, monthKey, nextReceiptNumber, refreshCharge } from '../lib/fees';
 import { assertCan, authorize } from '../middlewares/auth';
 
 export const accountingRouter = Router();
@@ -67,19 +69,6 @@ export const accountingRouter = Router();
 // ===================================================================
 // Utilidades
 // ===================================================================
-const monthKey = (iso: string) => ({ year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) });
-
-async function isClosed(iso: string, transaction?: SqlTx) {
-  const { year, month } = monthKey(iso);
-  return Boolean(await PeriodClose.findOne({ where: { year, month }, transaction }));
-}
-async function assertOpen(iso: string, transaction?: SqlTx) {
-  if (await isClosed(iso, transaction)) {
-    const { year, month } = monthKey(iso);
-    throw badRequest(`${MONTH_NAMES[month - 1]} de ${year} está cerrado: no se puede modificar. Para corregir usá "Anular".`);
-  }
-}
-
 /** Lo del Grupo en su conjunto (presupuesto, categorías, cierres): pide el permiso para todo el Grupo, no alcanza con el de una unidad. */
 const groupWide = (action: Action) => (req: Request, _res: Response, next: NextFunction) =>
   canGroupWide(req.auth, 'accounting', action) ? next() : next(forbidden('Es de quien lleva las cuentas del Grupo (Tesorería)'));
@@ -116,31 +105,6 @@ const movementInclude = [
   { model: User, as: 'createdBy', attributes: ['id', 'name'] },
   { model: Adult, as: 'paidBy', attributes: ['id', 'firstName', 'lastName'] },
 ];
-
-/** Recalcula lo pagado y el estado de un cargo a partir de sus imputaciones (de pagos no anulados). */
-async function refreshCharge(chargeId: string, transaction: SqlTx) {
-  const charge = await Charge.findByPk(chargeId, { transaction });
-  if (!charge) return;
-  const [row] = await sequelize.query<{ paid: string | null }>(
-    `SELECT COALESCE(SUM(pa.amount),0) AS paid FROM payment_allocations pa
-     JOIN payments p ON p.id = pa.payment_id AND p.deleted_at IS NULL AND p.voided = false
-     WHERE pa.charge_id = :id`,
-    { type: QueryTypes.SELECT, replacements: { id: chargeId }, transaction },
-  );
-  const paid = round2(Number(row?.paid ?? 0));
-  const status = charge.status === 'anulado' ? 'anulado' : paid >= charge.amount - 0.001 ? 'pagado' : paid > 0 ? 'parcial' : 'pendiente';
-  if (charge.paidAmount !== paid || charge.status !== status) await charge.update({ paidAmount: paid, status }, { transaction });
-}
-
-/** Próximo número de recibo del año (correlativo, con bloqueo para que no se repita). */
-async function nextReceiptNumber(year: number, transaction: SqlTx) {
-  await sequelize.query('SELECT pg_advisory_xact_lock(155000155)', { transaction });
-  const [row] = await sequelize.query<{ n: number | null }>(
-    `SELECT MAX(CAST(SUBSTRING(receipt_number FROM 8) AS INTEGER)) AS n FROM payments WHERE receipt_number LIKE :prefix`,
-    { type: QueryTypes.SELECT, replacements: { prefix: `R-${year}-%` }, transaction },
-  );
-  return `R-${year}-${String((row?.n ?? 0) + 1).padStart(4, '0')}`;
-}
 
 /** Crea el contra-asiento de un movimiento y lo marca anulado. */
 async function reverseMovement(m: Movement, date: string, reason: string | null, transaction: SqlTx) {
@@ -837,7 +801,7 @@ accountingRouter.get(
 // ===================================================================
 // CUOTAS Y PAGOS
 // ===================================================================
-const DEFAULT_PLAN = { monthlyAmount: 0, months: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], affiliationAmount: 0, siblingDiscountPct: 0, dueDay: 10, notes: null };
+const DEFAULT_PLAN = { monthlyAmount: 0, months: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], affiliationAmount: 0, siblingDiscountPct: 0, siblingDiscountAmount: 0, dueDay: 10, notes: null };
 
 accountingRouter.get(
   '/fees/plans/:year',
@@ -932,9 +896,13 @@ accountingRouter.post(
   }),
 );
 
-/** Grupos de hermanos: protagonistas que comparten algún responsable. Devuelve el "orden" de cada uno en su familia (0 = el mayor). */
+/** Grupos de hermanos: protagonistas de la misma familia para cobrar o que comparten algún responsable. */
 async function siblingOrder(memberIds: string[]) {
-  const links = await MemberGuardian.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'guardianId'] });
+  const links: { memberId: string; guardianId: string }[] = (await MemberGuardian.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'guardianId'] })).map((l) => ({
+    memberId: l.memberId,
+    guardianId: l.guardianId,
+  }));
+  for (const f of await FamilyPerson.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'familyId'] })) links.push({ memberId: f.memberId!, guardianId: `familia:${f.familyId}` });
   const parent = new Map<string, string>();
   const find = (x: string): string => {
     while (parent.get(x) && parent.get(x) !== x) x = parent.get(x)!;
@@ -981,21 +949,22 @@ accountingRouter.post(
       (await Charge.findAll({ where: { memberId: ids, concept: data.concept, period, status: { [Op.ne]: 'anulado' } }, attributes: ['memberId'] })).map((c) => c.memberId),
     );
     const settings = await MemberFeeSetting.findAll({ where: { memberId: ids } });
-    const familyOf = data.concept === 'cuota' && plan.siblingDiscountPct > 0 ? await siblingOrder(ids) : null;
+    const familyOf = data.concept === 'cuota' && (plan.siblingDiscountPct > 0 || plan.siblingDiscountAmount > 0) ? await siblingOrder(ids) : null;
     const seenFamilies = new Set<string>();
     const toCreate: Record<string, unknown>[] = [];
     let exempt = 0;
     for (const m of members) {
       // Hermanos: el mayor paga completo y los demás tienen el descuento (los miembros vienen ordenados por edad)
-      let sibling = 0;
+      let sibling = false;
       if (familyOf) {
         const fam = familyOf(m.id);
-        if (seenFamilies.has(fam)) sibling = plan.siblingDiscountPct;
+        if (seenFamilies.has(fam)) sibling = true;
         seenFamilies.add(fam);
       }
       if (existing.has(m.id)) continue;
       const beca = data.concept === 'cuota' ? settings.find((s) => s.memberId === m.id)?.discountPct ?? 0 : 0;
-      const amount = round2(base * (1 - sibling / 100) * (1 - beca / 100));
+      const withSibling = sibling ? Math.max(0, base - plan.siblingDiscountAmount) * (1 - plan.siblingDiscountPct / 100) : base;
+      const amount = round2(withSibling * (1 - beca / 100));
       if (amount <= 0) {
         exempt++;
         continue;
@@ -1290,12 +1259,28 @@ accountingRouter.get(
     const payment = await Payment.findByPk(req.params.id, {
       include: [
         { model: Member, as: 'member', attributes: ['id', 'firstName', 'lastName', 'unitId', 'dni'], include: [{ model: Unit, as: 'unit', attributes: ['id', 'code', 'name', 'branch'] }] },
+        { model: Adult, as: 'adult', attributes: ['id', 'firstName', 'lastName', 'dni'] },
         { model: Account, as: 'account', attributes: ['id', 'name'] },
-        { model: PaymentAllocation, as: 'allocations', include: [{ model: Charge, as: 'charge', attributes: ['id', 'concept', 'period', 'description'] }] },
+        {
+          model: PaymentAllocation,
+          as: 'allocations',
+          include: [
+            {
+              model: Charge,
+              as: 'charge',
+              attributes: ['id', 'concept', 'period', 'description', 'memberId', 'adultId'],
+              include: [
+                { model: Member, as: 'member', attributes: ['id', 'firstName', 'lastName'] },
+                { model: Adult, as: 'adult', attributes: ['id', 'firstName', 'lastName'] },
+              ],
+            },
+          ],
+        },
       ],
     });
     if (!payment) throw notFound();
     assertCan(req, 'fees', 'view', payment.member?.unitId ?? null);
-    res.json(payment);
+    const allocated = round2((payment.allocations ?? []).reduce((s, a) => s + a.amount, 0));
+    res.json({ ...payment.toJSON(), left: round2(payment.amount - allocated) });
   }),
 );

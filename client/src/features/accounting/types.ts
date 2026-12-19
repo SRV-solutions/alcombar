@@ -104,6 +104,18 @@ export interface MemberAccount {
   canEdit: boolean;
   canDelete: boolean;
 }
-export interface Receipt extends PaymentRow {
-  member: { id: string; firstName: string; lastName: string; dni: string | null; unit: UnitRef | null };
+type PersonName = { id: string; firstName: string; lastName: string };
+export interface Receipt extends Omit<PaymentRow, 'allocations' | 'memberId'> {
+  memberId: string | null;
+  adultId: string | null;
+  /** El chico a cuyo nombre quedó el pago (null si pagó un adulto). */
+  member: (PersonName & { dni: string | null; unit: UnitRef | null }) | null;
+  adult: (PersonName & { dni: string | null }) | null;
+  allocations?: {
+    id: string;
+    amount: number;
+    charge?: { id: string; concept: string; period: string | null; description: string | null; member?: PersonName | null; adult?: PersonName | null } | null;
+  }[];
+  /** Lo que quedó a favor (sin usar) de este pago. */
+  left: number;
 }

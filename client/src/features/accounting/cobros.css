@@ -1,0 +1,108 @@
+/* Cobrar y Caja de Secretaría: letra y botones grandes, pocos pasos (lo usa gente grande). */
+.cobro-step { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 1.3rem; }
+.cobro-step-n { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 1.05rem; flex: none; }
+.cobro-today { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; margin: -4px 0 14px; font-size: 1.05rem; }
+.cobro-warn { color: var(--warn); font-weight: 600; }
+.cobro-note-ok { color: var(--ok); font-weight: 600; }
+.cobro-hint { margin: 10px 2px; font-size: 1rem; }
+
+/* Buscador */
+.cobro-search-box { display: flex; align-items: center; gap: 10px; border: 2px solid var(--border); border-radius: 14px; padding: 4px 14px; background: var(--surface, transparent); }
+.cobro-search-box:focus-within { border-color: var(--primary); }
+.cobro-search-box svg { width: 26px; height: 26px; color: var(--muted); flex: none; }
+.cobro-search-box input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font-size: 1.35rem; padding: 12px 0; min-width: 0; }
+.cobro-hits { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cobro-hit { width: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'name owed' 'meta owed'; gap: 4px 12px; align-items: center; text-align: left; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); cursor: pointer; font: inherit; }
+.cobro-hit:hover, .cobro-hit:focus-visible { border-color: var(--primary); background: var(--primary-soft); }
+.cobro-hit-name { grid-area: name; font-size: 1.2rem; font-weight: 700; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cobro-hit-meta { grid-area: meta; display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; font-size: 0.95rem; }
+.cobro-hit-meta svg { vertical-align: -2px; }
+.cobro-hit-owed { grid-area: owed; font-weight: 700; font-size: 1.05rem; white-space: nowrap; }
+.cobro-hit-owed.debe { color: var(--danger); }
+.cobro-hit-owed.aldia { color: var(--ok); }
+
+/* Familia */
+.cobro-back { margin-bottom: 12px; }
+.cobro-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+.cobro-right { position: sticky; top: 76px; }
+.cobro-family-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 1.25rem; }
+.cobro-family-sub { font-size: 0.9rem; font-weight: 400; }
+.cobro-credit { padding: 12px 14px; border-radius: 12px; margin-bottom: 14px; font-size: 1.05rem; background: color-mix(in srgb, var(--ok) 14%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); }
+.cobro-person { border-top: 1px solid var(--border); padding: 14px 0 6px; }
+.cobro-person:first-of-type { border-top: none; padding-top: 4px; }
+.cobro-person-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.cobro-person-name { font-size: 1.2rem; font-weight: 700; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cobro-charges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cobro-charges li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; }
+.cobro-charges li.on { border-color: var(--primary); background: var(--primary-soft); }
+.cobro-charge { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 6px 12px 14px; cursor: pointer; min-height: 52px; }
+.cobro-charge input[type='checkbox'] { width: 26px; height: 26px; accent-color: var(--primary); cursor: pointer; margin: 0; }
+.cobro-charge-label { font-size: 1.1rem; }
+.cobro-charge-amount { font-size: 1.15rem; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cobro-overdue { margin-left: 8px; font-size: 0.8rem; font-weight: 700; color: var(--danger); text-transform: uppercase; letter-spacing: 0.03em; }
+.cobro-partial { font-size: 0.95rem; }
+.cobro-extra-ok { width: 26px; height: 26px; color: var(--primary); }
+.cobro-none { margin: 4px 2px 8px; font-size: 1.05rem; }
+.cobro-add { margin-top: 14px; }
+
+/* Cobrar */
+.cobro-sum { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 1.1rem; }
+.cobro-sum-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.cobro-use-credit input { width: 20px; height: 20px; vertical-align: -4px; accent-color: var(--primary); }
+.cobro-sum-total { border-top: 2px solid var(--border); padding-top: 8px; font-size: 1.35rem; }
+.cobro-sum-total strong { font-size: 1.7rem; }
+input.cobro-amount { font-size: 1.6rem; font-weight: 700; padding: 12px 14px; }
+.cobro-label { font-weight: 600; margin: 6px 0 8px; }
+.cobro-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.cobro-method { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 6px; border: 2px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer; }
+.cobro-method svg { width: 26px; height: 26px; }
+.cobro-method[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); color: var(--text); }
+.btn.cobro-go { width: 100%; justify-content: center; font-size: 1.3rem; padding: 16px; margin-top: 8px; }
+.btn.cobro-go svg { width: 24px; height: 24px; }
+.cobro-confirm { font-size: 1.1rem; }
+.cobro-confirm ul { margin: 6px 0 10px; padding-left: 20px; }
+
+/* Listo */
+.cobro-done { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: center; padding: 18px; margin-bottom: 16px; border-radius: 14px; border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); font-size: 1.1rem; }
+.cobro-done-icon { width: 44px; height: 44px; color: var(--ok); }
+.cobro-done-title { font-size: 1.35rem; font-weight: 700; }
+.cobro-done-actions { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; }
+.cobro-done-actions .btn { font-size: 1.1rem; padding: 12px 18px; }
+
+/* Últimos recibos */
+.cobro-receipts { list-style: none; margin: 0; padding: 0; }
+.cobro-receipts li { padding: 10px 0; border-top: 1px solid var(--border); }
+.cobro-receipts li:first-child { border-top: none; }
+.cobro-receipts li.voided { opacity: 0.6; }
+.cobro-receipt-head { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; }
+.cobro-receipt-lines { font-size: 0.92rem; margin-top: 2px; }
+
+/* Caja */
+.caja-month { display: flex; align-items: center; gap: 12px; margin: -4px 0 16px; flex-wrap: wrap; }
+.caja-month-name { font-size: 1.4rem; font-weight: 800; min-width: 190px; text-align: center; }
+.caja-stats { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.caja-stat { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; }
+.caja-stat span { color: var(--muted); font-size: 0.95rem; }
+.caja-stat strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.caja-stat-main strong { font-size: 1.9rem; }
+.caja-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.btn.caja-big { font-size: 1.15rem; padding: 14px 22px; }
+.caja-total-row td { border-top: 2px solid var(--border); }
+.caja-foot { text-align: center; }
+
+@media (max-width: 900px) {
+  .cobro-grid { grid-template-columns: 1fr; }
+  .cobro-right { position: static; }
+  .caja-stats { grid-template-columns: 1fr 1fr; }
+  .caja-stat-main { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .cobro-hit { grid-template-columns: 1fr; grid-template-areas: 'name' 'meta' 'owed'; }
+  .cobro-method { font-size: 0.9rem; padding: 12px 4px; }
+  .caja-actions .btn { flex: 1 1 100%; justify-content: center; }
+}
+/* En el celular, los botones del pie del diálogo uno arriba del otro (que no se salgan) */
+@media (max-width: 520px) {
+  .modal-footer:has(#cobro-extra-agregar) { flex-direction: column-reverse; align-items: stretch; }
+  .modal-footer:has(#cobro-extra-agregar) .btn { width: 100%; justify-content: center; }
+}

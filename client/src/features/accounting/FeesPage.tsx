@@ -156,6 +156,7 @@ interface Plan {
   months: number[];
   affiliationAmount: number;
   siblingDiscountPct: number;
+  siblingDiscountAmount?: number;
   dueDay: number;
   notes: string | null;
   exists: boolean;
@@ -168,7 +169,7 @@ function PlanTab() {
   const toast = useToast();
   const [year, setYear] = useState(new Date().getFullYear());
   const q = usePlan(year);
-  const [d, setD] = useState({ monthlyAmount: '', programShare: '', affiliationAmount: '', siblingDiscountPct: '0', dueDay: '10', notes: '', months: [] as number[] });
+  const [d, setD] = useState({ monthlyAmount: '', programShare: '', affiliationAmount: '', siblingDiscountPct: '0', siblingDiscountAmount: '0', dueDay: '10', notes: '', months: [] as number[] });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -178,6 +179,7 @@ function PlanTab() {
         programShare: q.data.programShare ? String(q.data.programShare) : '',
         affiliationAmount: q.data.affiliationAmount ? String(q.data.affiliationAmount) : '',
         siblingDiscountPct: String(q.data.siblingDiscountPct ?? 0),
+        siblingDiscountAmount: String(q.data.siblingDiscountAmount ?? 0),
         dueDay: String(q.data.dueDay ?? 10),
         notes: q.data.notes ?? '',
         months: q.data.months ?? [],
@@ -195,6 +197,7 @@ function PlanTab() {
         programShare: Number(d.programShare || 0),
         affiliationAmount: Number(d.affiliationAmount || 0),
         siblingDiscountPct: Number(d.siblingDiscountPct || 0),
+        siblingDiscountAmount: Number(d.siblingDiscountAmount || 0),
         dueDay: Number(d.dueDay || 10),
         notes: d.notes,
         months: d.months,
@@ -237,6 +240,9 @@ function PlanTab() {
             </Field>
             <Field label="Descuento por hermano (%)" hint="El mayor paga completo; los hermanos menores tienen este descuento" error={errors.siblingDiscountPct}>
               <Input type="number" min="0" max="100" value={d.siblingDiscountPct} disabled={!editable} onChange={(e) => setD({ ...d, siblingDiscountPct: e.target.value })} />
+            </Field>
+            <Field label="Descuento por hermano ($)" hint="Monto fijo menos para cada hermano menor (ej: 1000). Se puede usar junto con el %." error={errors.siblingDiscountAmount}>
+              <Input type="number" min="0" value={d.siblingDiscountAmount} disabled={!editable} onChange={(e) => setD({ ...d, siblingDiscountAmount: e.target.value })} />
             </Field>
             <Field label="Día de vencimiento" hint="Del 1 al 28 de cada mes" error={errors.dueDay}>
               <Input type="number" min="1" max="28" value={d.dueDay} disabled={!editable} onChange={(e) => setD({ ...d, dueDay: e.target.value })} />

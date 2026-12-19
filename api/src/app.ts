@@ -17,6 +17,7 @@ import { auditRouter, dashboardRouter } from './modules/dashboard.routes';
 import { programRouter } from './modules/program.routes';
 import { progressionRouter } from './modules/progression.routes';
 import { accountingRouter } from './modules/accounting.routes';
+import { cobrosRouter } from './modules/cobros.routes';
 import { eventsRouter } from './modules/events.routes';
 import { campsRouter } from './modules/camps.routes';
 import { campTruckRouter } from './modules/campTruck.routes';
@@ -63,6 +64,7 @@ export function createApp() {
   api.use('/program', programRouter);
   api.use('/progression', progressionRouter);
   api.use('/accounting', accountingRouter);
+  api.use('/cobros', cobrosRouter);
   api.use('/events', eventsRouter);
   api.use('/camps', campTruckRouter);
   api.use('/camps', campsRouter);

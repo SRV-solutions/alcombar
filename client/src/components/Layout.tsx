@@ -9,6 +9,7 @@ import {
   Map as MapIcon,
   Signpost,
   Wallet,
+  HandCoins,
   Wrench,
   Bug,
   Boxes,
@@ -79,6 +80,8 @@ interface NavItem {
   badgeKey?: 'support' | 'registry' | 'assembly' | 'council';
   /** Se muestra solo si el servidor dice que esta persona lo puede ver. */
   visibleKey?: 'registry' | 'roverSelf' | 'roverEdu' | 'roverAny' | 'roverCommunity' | 'councilLive';
+  /** El permiso tiene que ser para todo el Grupo (no alcanza con el de una unidad). */
+  groupWide?: boolean;
   /** Se esconde a quien tiene este permiso (ya lo encuentra en otra pantalla). */
   unless?: [ModuleKey, Action];
 }
@@ -127,6 +130,8 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
     title: 'Tesorería',
     icon: <Wallet />,
     items: [
+      { to: '/contabilidad/cobrar', label: 'Cobrar', icon: <HandCoins />, perm: ['fees', 'create'], groupWide: true },
+      { to: '/contabilidad/caja', label: 'Caja de Secretaría', icon: <Wallet />, perm: ['accounting', 'view'], groupWide: true },
       { to: '/contabilidad/caja-unidad', label: 'Caja de la unidad', icon: <PiggyBank />, perm: ['accounting', 'view'] },
       { to: '/contabilidad', label: 'Contabilidad', icon: <Landmark />, perm: ['accounting', 'view'], end: true },
       { to: '/contabilidad/cuotas', label: 'Cuotas y pagos', icon: <Coins />, perm: ['fees', 'view'] },
@@ -177,7 +182,7 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
 ];
 
 export function Layout() {
-  const { me, can, logout } = useAuth();
+  const { me, can, canAll, logout } = useAuth();
   const qc = useQueryClient();
   // En vivo: la campanita y los números del menú se actualizan solos mientras la app está a la vista
   useLiveNotifications();
@@ -240,7 +245,7 @@ export function Layout() {
       if (it.unless && can(it.unless[0], it.unless[1])) return false;
       if (it.visibleKey) return visible[it.visibleKey];
       const perms = it.anyOf ?? (it.perm ? [it.perm] : []);
-      return !perms.length || perms.some(([m, a]) => can(m, a));
+      return !perms.length || perms.some(([m, a]) => (it.groupWide ? canAll(m, a) : can(m, a)));
     }),
   })).filter((s) => s.items.length);
   const collapsible = sections.reduce((n, s) => n + s.items.length, 0) > FLAT_MENU_MAX;

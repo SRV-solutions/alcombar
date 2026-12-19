@@ -14,11 +14,23 @@ export function ReceiptPage() {
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const r = q.data!;
+  const person = r.member ?? r.adult;
+  const back = r.member ? `/protagonistas/${r.member.id}` : r.adult ? `/contabilidad/cobrar/adult/${r.adult.id}` : '/contabilidad/cobrar';
+  // Por quién se pagó: si el recibo cubre a varios hermanos, van todos
+  const owners = [
+    ...new Map(
+      (r.allocations ?? [])
+        .map((a) => a.charge?.member ?? a.charge?.adult)
+        .filter((x): x is NonNullable<typeof x> => !!x)
+        .map((x) => [x.id, x]),
+    ).values(),
+  ];
+  const several = owners.length > 1;
   return (
     <>
       <PageHeader
         title={`Recibo ${r.receiptNumber}`}
-        crumbs={[{ to: `/protagonistas/${r.member.id}`, label: `${r.member.lastName}, ${r.member.firstName}` }]}
+        crumbs={person ? [{ to: back, label: `${person.lastName}, ${person.firstName}` }] : []}
         actions={
           <Button onClick={() => window.print()} id="receipt-print">
             <Printer /> Imprimir recibo
@@ -40,12 +52,28 @@ export function ReceiptPage() {
         <dl className="dl">
           <dt>Recibimos de</dt>
           <dd>{r.payerName || '—'}</dd>
-          <dt>Por el protagonista</dt>
-          <dd>
-            {r.member.lastName}, {r.member.firstName}
-            {r.member.dni ? ` · DNI ${r.member.dni}` : ''}
-            {r.member.unit ? ` · ${r.member.unit.name}` : ''}
-          </dd>
+          {several ? (
+            <>
+              <dt>Por</dt>
+              <dd>{owners.map((o) => `${o.lastName}, ${o.firstName}`).join(' · ')}</dd>
+            </>
+          ) : r.member ? (
+            <>
+              <dt>Por el protagonista</dt>
+              <dd>
+                {r.member.lastName}, {r.member.firstName}
+                {r.member.dni ? ` · DNI ${r.member.dni}` : ''}
+                {r.member.unit ? ` · ${r.member.unit.name}` : ''}
+              </dd>
+            </>
+          ) : person ? (
+            <>
+              <dt>Por</dt>
+              <dd>
+                {(owners[0] ?? person).lastName}, {(owners[0] ?? person).firstName}
+              </dd>
+            </>
+          ) : null}
           <dt>Forma de pago</dt>
           <dd>
             {PAYMENT_METHOD_LABELS[r.method as PaymentMethod] ?? r.method}
@@ -68,10 +96,19 @@ export function ReceiptPage() {
           <tbody>
             {r.allocations?.map((a) => (
               <tr key={a.id}>
-                <td>{a.charge?.description ?? (a.charge ? CHARGE_CONCEPT_LABELS[a.charge.concept as ChargeConcept] : '—')}</td>
+                <td>
+                  {a.charge?.description ?? (a.charge ? CHARGE_CONCEPT_LABELS[a.charge.concept as ChargeConcept] : '—')}
+                  {several && (a.charge?.member ?? a.charge?.adult) ? ` (${(a.charge?.member ?? a.charge?.adult)!.firstName})` : ''}
+                </td>
                 <td className="num">{formatMoney(a.amount)}</td>
               </tr>
             ))}
+            {r.left > 0 ? (
+              <tr>
+                <td>Queda a favor para el próximo pago</td>
+                <td className="num">{formatMoney(r.left)}</td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
         <div className="receipt-total">
@@ -83,7 +120,7 @@ export function ReceiptPage() {
         </div>
       </div>
       <p className="muted no-print" style={{ textAlign: 'center' }}>
-        <Link to={`/protagonistas/${r.member.id}`}>Volver a la ficha</Link>
+        <Link to={back}>{r.member ? 'Volver a la ficha' : 'Volver'}</Link>
       </p>
     </>
   );

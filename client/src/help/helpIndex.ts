@@ -369,6 +369,26 @@ export const HELP_INDEX: HelpEntry[] = [
     show: can('accounting', 'view'),
   },
   {
+    id: 'cobrar',
+    title: 'Cobrar a una familia (cuotas, afiliación, campamento, remeras)',
+    description:
+      'Tesorería → Cobrar: buscá a la persona por nombre o DNI, marcá lo que paga (se ve toda la familia junta, hermanos y adultos), elegí cómo paga y tocá «Cobrar». El recibo sale solo, con su número. Si entrega de más queda a favor; si algo no está en la lista, «Paga algo que no está en la lista».',
+    path: '/contabilidad/cobrar',
+    section: 'Tesorería',
+    keywords: ['cobrar', 'cobro', 'pagar cuota', 'recibo', 'familia', 'hermanos', 'saldo a favor', 'secretaría', 'efectivo', 'transferencia', 'mercado pago', 'remera', 'afiliación'],
+    show: (c) => c.canAll('fees', 'create'),
+  },
+  {
+    id: 'caja-secretaria',
+    title: 'Caja de Secretaría: lo que entra y sale, mes por mes',
+    description:
+      'Tesorería → Caja de Secretaría: cuánto hay en la caja, lo que entró y salió en el mes por concepto (los códigos del Excel) y cada movimiento. Con «Anotar un ingreso» o «Anotar un gasto» se carga lo que no es un cobro a una familia.',
+    path: '/contabilidad/caja',
+    section: 'Tesorería',
+    keywords: ['caja', 'secretaría', 'excel', 'gasto', 'ingreso', 'concepto', 'código', 'mantenimiento', 'saldo', 'cuánto hay', 'mes'],
+    show: (c) => c.canAll('accounting', 'view'),
+  },
+  {
     id: 'cuotas',
     title: 'Cuotas y pagos',
     description: 'Quién debe y cuánto (deudores), el plan de cuotas del año, generar las cuotas del mes o la afiliación, y las becas.',

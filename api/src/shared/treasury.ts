@@ -218,6 +218,8 @@ export const feePlanSchema = z.object({
   months: z.array(z.coerce.number().int().min(1).max(12)).max(12),
   affiliationAmount: amount,
   siblingDiscountPct: pct.default(0),
+  /** Descuento por hermano en pesos: el mayor paga completo y cada hermano menor, esto menos. */
+  siblingDiscountAmount: amount.default(0),
   dueDay: z.coerce.number().int().min(1).max(28).default(10),
   notes: optStr(500),
 });
@@ -244,6 +246,71 @@ export const paymentSchema = z.object({
   payerName: optStr(160),
   notes: optStr(500),
 });
+
+// ---------------- Cobros de Secretaría ----------------
+/** A quién se le cobra: un protagonista (member) o un adulto (adult). */
+export const PERSON_KINDS = ['member', 'adult'] as const;
+export type PersonKind = (typeof PERSON_KINDS)[number];
+const personRef = z.object({ kind: z.enum(PERSON_KINDS), id: z.string().uuid() });
+export type PersonRef = z.infer<typeof personRef>;
+/** Cobrar: lo que entrega la persona se usa para los cargos elegidos (en ese orden); lo que sobra queda a favor. */
+export const cobroSchema = z.object({
+  date: reqDate,
+  method: z.enum(PAYMENT_METHODS),
+  /** Lo que entrega (puede ser 0 si alcanza con el saldo a favor). */
+  amount,
+  /** Quién paga: a su nombre queda el recibo y lo que sobre. */
+  payer: personRef,
+  payerName: optStr(160),
+  notes: optStr(500),
+  chargeIds: z.array(z.string().uuid()).max(300).default([]),
+  /** Cosas que se cobran y no estaban cargadas (una remera, la cuota de un mes que no se generó…). */
+  extras: z
+    .array(
+      z.object({
+        person: personRef,
+        conceptId: z.string({ required_error: 'Elegí qué es' }).uuid('Elegí qué es'),
+        description: optStr(200),
+        /** Para las cuotas: el mes (AAAA-MM). */
+        period: z
+          .string()
+          .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mes inválido')
+          .nullish()
+          .transform((v) => v || null),
+        amount: positiveAmount,
+      }),
+    )
+    .max(20)
+    .default([]),
+  useCredit: z.boolean().default(true),
+});
+export type CobroInput = z.input<typeof cobroSchema>;
+/** Cargar algo que una persona debe (sin cobrarlo todavía). */
+export const personChargeSchema = z.object({
+  person: personRef,
+  conceptId: z.string({ required_error: 'Elegí qué es' }).uuid('Elegí qué es'),
+  description: optStr(200),
+  period: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mes inválido')
+    .nullish()
+    .transform((v) => v || null),
+  amount: positiveAmount,
+});
+/** Anotar un ingreso o un gasto en la caja (con el concepto del Excel). */
+export const cashEntrySchema = z.object({
+  date: reqDate,
+  conceptId: z.string({ required_error: 'Elegí qué es' }).uuid('Elegí qué es'),
+  amount: positiveAmount,
+  method: z.enum(PAYMENT_METHODS).default('efectivo'),
+  description: optStr(300),
+});
+export type CashEntryInput = z.input<typeof cashEntrySchema>;
+/** Sumar a una persona a la familia de otra. */
+export const familyLinkSchema = z.object({ to: personRef, person: personRef });
+export const familyNameSchema = z.object({ name: reqStr(120) });
+/** En qué cuenta entra la plata según cómo se pagó. */
+export const cobrosAccountsSchema = z.object({ efectivo: optUuid, transferencia: optUuid, mercadopago: optUuid, otro: optUuid });
 
 export const eventSchema = z.object({
   name: reqStr(160),

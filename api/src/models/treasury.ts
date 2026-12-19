@@ -105,7 +105,13 @@ export class Movement extends Model {
   declare quantity: number | null;
   declare budgetNote: string | null;
   declare paidBy?: Adult | null;
+  /** Concepto de la caja (código del Excel de Secretaría). */
+  declare cashConceptId: string | null;
+  /** De dónde vino (excel-2026 = carga del Excel; null = cargado en la app). */
+  declare source: string | null;
   declare createdAt: Date;
+  declare cashConcept?: CashConcept | null;
+  declare payment?: Payment | null;
   declare account?: Account;
   declare category?: Category | null;
   declare createdBy?: User | null;
@@ -133,6 +139,7 @@ Movement.init(
       },
     },
     budgetNote: STRING(300),
+    source: STRING(20),
     ...soft,
   },
   { sequelize, tableName: 'transactions', modelName: 'Movement' },
@@ -195,6 +202,8 @@ export class FeePlan extends Model {
   /** De cada cuota, cuánto va al fondo de programa de la unidad del protagonista. */
   declare programShare: number;
   declare siblingDiscountPct: number;
+  /** Descuento por hermano en pesos (el mayor paga completo; cada hermano menor, esto menos). */
+  declare siblingDiscountAmount: number;
   declare dueDay: number;
   declare notes: string | null;
 }
@@ -207,6 +216,7 @@ FeePlan.init(
     affiliationAmount: money('affiliationAmount'),
     programShare: money('programShare'),
     siblingDiscountPct: { type: INTEGER, allowNull: false, defaultValue: 0 },
+    siblingDiscountAmount: money('siblingDiscountAmount'),
     dueDay: { type: INTEGER, allowNull: false, defaultValue: 10 },
     notes: TEXT,
     ...soft,
@@ -228,7 +238,11 @@ MemberFeeSetting.init(
 
 export class Charge extends Model {
   declare id: string;
-  declare memberId: string;
+  /** De quién es: un protagonista o un adulto (uno de los dos). */
+  declare memberId: string | null;
+  declare adultId: string | null;
+  declare cashConceptId: string | null;
+  declare source: string | null;
   declare concept: 'cuota' | 'afiliacion' | 'campamento' | 'otro';
   declare period: string | null;
   declare description: string | null;
@@ -238,7 +252,9 @@ export class Charge extends Model {
   declare campId: string | null;
   declare status: 'pendiente' | 'parcial' | 'pagado' | 'anulado';
   declare createdAt: Date;
-  declare member?: Member;
+  declare member?: Member | null;
+  declare adult?: Adult | null;
+  declare cashConcept?: CashConcept | null;
   declare camp?: Camp | null;
 }
 Charge.init(
@@ -251,6 +267,7 @@ Charge.init(
     paidAmount: money('paidAmount'),
     dueDate: DATEONLY,
     status: { type: STRING(10), allowNull: false, defaultValue: 'pendiente' },
+    source: STRING(20),
     ...soft,
   },
   { sequelize, tableName: 'charges', modelName: 'Charge' },
@@ -258,18 +275,23 @@ Charge.init(
 
 export class Payment extends Model {
   declare id: string;
-  declare memberId: string;
+  /** Quién pagó (para el recibo y el saldo a favor): un protagonista, un adulto o nadie en particular. */
+  declare memberId: string | null;
+  declare adultId: string | null;
   declare date: string;
   declare amount: number;
   declare method: string;
   declare accountId: string;
-  declare receiptNumber: string;
+  /** R-<año>-0001; null = registro sin recibo (del Excel). */
+  declare receiptNumber: string | null;
+  declare source: string | null;
   declare payerName: string | null;
   declare notes: string | null;
   declare voided: boolean;
   declare voidedAt: Date | null;
   declare createdAt: Date;
-  declare member?: Member;
+  declare member?: Member | null;
+  declare adult?: Adult | null;
   declare account?: Account;
   declare allocations?: PaymentAllocation[];
 }
@@ -279,11 +301,12 @@ Payment.init(
     date: { type: DATEONLY, allowNull: false },
     amount: money('amount'),
     method: { type: STRING(20), allowNull: false, defaultValue: 'efectivo' },
-    receiptNumber: { type: STRING(20), allowNull: false },
+    receiptNumber: STRING(20),
     payerName: STRING(160),
     notes: TEXT,
     voided: { type: BOOLEAN, allowNull: false, defaultValue: false },
     voidedAt: DATE,
+    source: STRING(20),
     ...soft,
   },
   { sequelize, tableName: 'payments', modelName: 'Payment' },
@@ -299,6 +322,52 @@ export class PaymentAllocation extends Model {
 PaymentAllocation.init(
   { id, amount: money('amount'), ...ts },
   { sequelize, tableName: 'payment_allocations', modelName: 'PaymentAllocation', paranoid: false },
+);
+
+/** Familia para cobrar: chicos y adultos que pagan juntos (descuento por hermano, cobrar a todos a la vez). */
+export class Family extends Model {
+  declare id: string;
+  declare name: string;
+  /** excel-2026 = armada con los recibos del Excel; null = armada en la app. */
+  declare source: string | null;
+  declare people?: FamilyPerson[];
+}
+Family.init({ id, name: { type: STRING(120), allowNull: false }, source: STRING(20), ...soft }, { sequelize, tableName: 'families', modelName: 'Family' });
+
+export class FamilyPerson extends Model {
+  declare id: string;
+  declare familyId: string;
+  declare memberId: string | null;
+  declare adultId: string | null;
+  declare member?: Member | null;
+  declare adult?: Adult | null;
+  declare family?: Family;
+}
+FamilyPerson.init({ id, ...ts }, { sequelize, tableName: 'family_people', modelName: 'FamilyPerson', paranoid: false });
+
+/** Concepto de la caja: los códigos del Excel de Secretaría (1003 cuota marzo, 4002 mantenimiento…). */
+export class CashConcept extends Model {
+  declare id: string;
+  declare code: number;
+  declare name: string;
+  declare kind: 'ingreso' | 'egreso';
+  declare categoryId: string | null;
+  /** Si se le cobra a una persona: tipo de cargo que genera (cuota, afiliacion, campamento, otro). */
+  declare chargeConcept: 'cuota' | 'afiliacion' | 'campamento' | 'otro' | null;
+  declare active: boolean;
+  declare category?: Category | null;
+}
+CashConcept.init(
+  {
+    id,
+    code: { type: INTEGER, allowNull: false },
+    name: { type: STRING(160), allowNull: false },
+    kind: { type: STRING(10), allowNull: false },
+    chargeConcept: STRING(20),
+    active: { type: BOOLEAN, allowNull: false, defaultValue: true },
+    ...soft,
+  },
+  { sequelize, tableName: 'cash_concepts', modelName: 'CashConcept' },
 );
 
 // ======================= EVENTOS =======================
@@ -717,6 +786,12 @@ Movement.belongsTo(User, { as: 'createdBy', foreignKey: 'createdByUserId' });
 Movement.belongsTo(Adult, { as: 'paidBy', foreignKey: 'paidByAdultId' });
 Movement.belongsTo(Movement, { as: 'donationOf', foreignKey: 'donationOfId' });
 Movement.belongsTo(CampBudgetLine, { as: 'budgetLine', foreignKey: 'campBudgetLineId' });
+Movement.belongsTo(CashConcept, { as: 'cashConcept', foreignKey: 'cashConceptId' });
+CashConcept.belongsTo(Category, { as: 'category', foreignKey: 'categoryId' });
+Family.hasMany(FamilyPerson, { as: 'people', foreignKey: 'familyId' });
+FamilyPerson.belongsTo(Family, { as: 'family', foreignKey: 'familyId' });
+FamilyPerson.belongsTo(Member, { as: 'member', foreignKey: 'memberId' });
+FamilyPerson.belongsTo(Adult, { as: 'adult', foreignKey: 'adultId' });
 PeriodClose.belongsTo(User, { as: 'closedBy', foreignKey: 'closedByUserId' });
 Budget.hasMany(BudgetLine, { as: 'lines', foreignKey: 'budgetId' });
 Budget.belongsTo(User, { as: 'approvedBy', foreignKey: 'approvedByUserId' });
@@ -725,7 +800,10 @@ BudgetLine.belongsTo(Category, { as: 'category', foreignKey: 'categoryId' });
 MemberFeeSetting.belongsTo(Member, { as: 'member', foreignKey: 'memberId' });
 Charge.belongsTo(Member, { as: 'member', foreignKey: 'memberId' });
 Charge.belongsTo(Camp, { as: 'camp', foreignKey: 'campId' });
+Charge.belongsTo(Adult, { as: 'adult', foreignKey: 'adultId' });
+Charge.belongsTo(CashConcept, { as: 'cashConcept', foreignKey: 'cashConceptId' });
 Payment.belongsTo(Member, { as: 'member', foreignKey: 'memberId' });
+Payment.belongsTo(Adult, { as: 'adult', foreignKey: 'adultId' });
 Payment.belongsTo(Account, { as: 'account', foreignKey: 'accountId' });
 Payment.hasMany(PaymentAllocation, { as: 'allocations', foreignKey: 'paymentId' });
 PaymentAllocation.belongsTo(Payment, { as: 'payment', foreignKey: 'paymentId' });
