@@ -262,6 +262,13 @@ export const cobroSchema = z.object({
   /** Quién paga: a su nombre queda el recibo y lo que sobre. */
   payer: personRef,
   payerName: optStr(160),
+  /** DNI de quien paga, para la factura de ARCA (vacío: consumidor final sin identificar). */
+  invoiceDni: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/\D/g, ''))
+    .refine((v) => v === '' || (v.length >= 7 && v.length <= 8), 'El DNI tiene 7 u 8 números')
+    .nullish(),
   notes: optStr(500),
   chargeIds: z.array(z.string().uuid()).max(300).default([]),
   /** Cosas que se cobran y no estaban cargadas (una remera, la cuota de un mes que no se generó…). */
@@ -306,6 +313,8 @@ export const cashEntrySchema = z.object({
   description: optStr(300),
 });
 export type CashEntryInput = z.input<typeof cashEntrySchema>;
+/** Cobrar: si una persona va o no al campamento que se está cobrando en cuotas. */
+export const campGoingSchema = z.object({ person: personRef, planId: z.string().uuid(), going: z.boolean() });
 /** Sumar a una persona a la familia de otra. */
 export const familyLinkSchema = z.object({ to: personRef, person: personRef });
 export const familyNameSchema = z.object({ name: reqStr(120) });
@@ -366,6 +375,23 @@ export const campSchema = z
     paidByFund: z.boolean().default(false),
   })
   .refine((c) => c.endDate >= c.startDate, { path: ['endDate'], message: 'Tiene que ser igual o posterior al inicio' });
+/**
+ * Precio y cuotas del campamento (los pone Administración en el campamento del Grupo). Las cuotas son para un chico a
+ * precio entero y tienen que sumar ese precio; sin cuotas, se cobra en un solo pago como siempre.
+ */
+export const campFeePlanSchema = z
+  .object({
+    cost: amount,
+    adultCost: amount.default(0),
+    siblingDiscount: amount.default(0),
+    installments: z.array(z.object({ dueDate: reqDate, amount: positiveAmount })).max(24, 'Como mucho 24 cuotas').default([]),
+  })
+  .refine((p) => !p.installments.length || Math.abs(p.installments.reduce((s, i) => s + i.amount, 0) - p.cost) < 0.01, {
+    path: ['installments'],
+    message: 'Las cuotas tienen que sumar el precio por chico',
+  })
+  .refine((p) => p.siblingDiscount <= p.cost, { path: ['siblingDiscount'], message: 'No puede ser más que el precio' });
+export type CampFeePlanInput = z.input<typeof campFeePlanSchema>;
 export const enrollSchema = z.object({
   memberIds: z.array(z.string().uuid()).default([]),
   adultIds: z.array(z.string().uuid()).default([]),
@@ -697,3 +723,27 @@ export type PaymentInput = z.input<typeof paymentSchema>;
 export type EventInput = z.input<typeof eventSchema>;
 export type CampInput = z.input<typeof campSchema>;
 export type CampSiteInput = z.input<typeof campSiteSchema>;
+
+// ---- Factura electrónica de ARCA ----
+export const ARCA_ENVIRONMENTS = ['homologacion', 'produccion'] as const;
+export type ArcaEnvironment = (typeof ARCA_ENVIRONMENTS)[number];
+export const ARCA_ENVIRONMENT_LABELS: Record<ArcaEnvironment, string> = { homologacion: 'Prueba (homologación)', produccion: 'Real (producción)' };
+/** Datos del Grupo para la Factura C (como figuran en ARCA). */
+export const arcaConfigSchema = z.object({
+  cuit: z
+    .string({ required_error: 'Requerido' })
+    .trim()
+    .transform((v) => v.replace(/\D/g, ''))
+    .refine((v) => v.length === 11, 'El CUIT tiene 11 números'),
+  businessName: reqStr(160),
+  address: reqStr(200),
+  ivaCondition: reqStr(60).default('IVA Exento'),
+  iibb: optStr(40),
+  activityStart: optDate,
+  pointOfSale: z.coerce.number({ invalid_type_error: 'Poné el número' }).int('Tiene que ser un número entero').min(1, 'Desde 1').max(99998, 'Hasta 99998'),
+  environment: z.enum(ARCA_ENVIRONMENTS).default('homologacion'),
+  enabled: z.boolean().default(false),
+});
+export type ArcaConfigInput = z.input<typeof arcaConfigSchema>;
+export const arcaCertificateSchema = z.object({ environment: z.enum(ARCA_ENVIRONMENTS), pem: z.string().trim().min(100, 'Pegá el certificado completo').max(20000) });
+export const arcaEnvSchema = z.object({ environment: z.enum(ARCA_ENVIRONMENTS) });

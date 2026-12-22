@@ -5,6 +5,7 @@ import { CHARGE_CONCEPT_LABELS, formatDate, formatMoney, PAYMENT_METHOD_LABELS, 
 import { api } from '../../lib/api';
 import { Button, ErrorBox, Loading, PageHeader } from '../../components/ui';
 import type { Receipt } from './types';
+import { InvoiceStatus } from './Invoices';
 import './accounting.css';
 
 /** Recibo imprimible de un pago (R-<año>-0001). */
@@ -37,6 +38,7 @@ export function ReceiptPage() {
           </Button>
         }
       />
+      {r.invoices?.length ? <InvoiceStatus invoices={r.invoices} canRetry={!!r.canRetryInvoice} onChanged={() => q.refetch()} /> : null}
       <div className="receipt" id="receipt">
         {r.voided ? <div className="receipt-void">ANULADO{r.voidedAt ? ` · ${formatDate(r.voidedAt.slice(0, 10))}` : ''}</div> : null}
         <div className="receipt-head">

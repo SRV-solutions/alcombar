@@ -372,3 +372,26 @@
   #camps-table .camp-col { display: none; }
   #camps-table .camp-mini { display: flex; }
 }
+
+/* Precio y cuotas del campamento (Administración) */
+.fee-plan-line { margin: 0 0 8px; font-size: 1.02rem; }
+.fee-plan-list { margin: 0; padding-left: 22px; }
+.fee-plan-list li { margin: 3px 0; }
+.fee-plan-prices, .fee-plan-make { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; margin-bottom: 12px; }
+.fee-plan-make { align-items: end; }
+.fee-plan-make { grid-template-columns: minmax(0, 160px) minmax(0, 200px) auto; justify-content: start; padding: 12px; border: 1px dashed var(--border); border-radius: 12px; }
+.fee-plan-rows { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fee-plan-rows li { display: grid; grid-template-columns: 90px minmax(0, 200px) minmax(0, 180px) auto; gap: 10px; align-items: end; }
+.fee-plan-rows label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; color: var(--muted); }
+.fee-plan-n { font-weight: 700; padding-bottom: 10px; }
+.fee-plan-foot { margin: 4px 0 12px; flex-wrap: wrap; gap: 8px; }
+.fee-plan-sum { font-weight: 600; }
+.fee-plan-sum.ok { color: var(--ok); }
+.fee-plan-sum.bad { color: var(--danger); }
+.fee-plan .alert { margin-bottom: 12px; }
+.legajo-inst { font-size: 0.85rem; }
+@media (max-width: 700px) {
+  .fee-plan-prices, .fee-plan-make { grid-template-columns: 1fr; }
+  .fee-plan-rows li { grid-template-columns: 1fr 1fr auto; }
+  .fee-plan-n { grid-column: 1 / -1; padding-bottom: 0; }
+}

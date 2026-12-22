@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Banknote, CheckCircle2, Landmark, Plus, Printer, Search, Smartphone, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, Banknote, CheckCircle2, Landmark, Plus, Printer, Search, Smartphone, Tent, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
 import { formatDate, formatMoney, MONTH_NAMES, PAYMENT_METHOD_LABELS, todayIso, type PaymentMethod, type PersonKind } from '@shared';
 import { api, ApiError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, ConfirmButton, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Select, UnitBadge } from '../../components/ui';
-import type { CashConceptRow, CobroHit, CobroInicio, CobroResult, FamilyCharge, FamilyView } from './cobros-types';
+import type { CashConceptRow, CobroHit, CobroInicio, CobroResult, FamilyCamp, FamilyCharge, FamilyView } from './cobros-types';
+import { InvoiceStatus } from './Invoices';
+import type { InvoiceBrief } from './types';
 import './cobros.css';
 
 /** Plata sin centavos cuando no hacen falta: $ 7.500 */
@@ -161,6 +163,7 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
   const [method, setMethod] = useState<PaymentMethod>('efectivo');
   const [date, setDate] = useState(todayIso());
   const [payerName, setPayerName] = useState<string | null>(null);
+  const [invoiceDni, setInvoiceDni] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<(CobroResult & { amount: number; method: PaymentMethod }) | null>(null);
@@ -177,6 +180,10 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
   const toPay = Math.round((total - creditUse) * 100) / 100;
   const givenNum = given === null ? toPay : Number(given.replace(/\./g, '').replace(',', '.')) || 0;
   const diff = Math.round((givenNum - toPay) * 100) / 100;
+  // Factura C de ARCA: las cuotas mensuales que se pagan por transferencia o Mercado Pago
+  const cuotasPicked = Math.round((picked.filter((c) => c.concept === 'cuota' && !c.campInstallment).reduce((s, c) => s + c.owed, 0) + extras.filter((x) => x.period).reduce((s, x) => s + x.amount, 0)) * 100) / 100;
+  const invoicing = !!v?.invoicing && (method === 'transferencia' || method === 'mercadopago') && cuotasPicked > 0 && givenNum > 0;
+  const dniValue = (invoiceDni ?? v?.invoicing?.lastDni ?? '').replace(/\D/g, '');
 
   if (q.isLoading) return <Loading />;
   if (q.error || !v) return <ErrorBox error={q.error} />;
@@ -199,11 +206,13 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
         amount: givenNum,
         payer: { kind: main.kind, id: main.id },
         payerName: payerName ?? v.payerName,
+        invoiceDni: invoicing ? dniValue : null,
         chargeIds: ids,
         extras: extras.map((x) => ({ person: x.person, conceptId: x.conceptId, period: x.period, amount: x.amount, description: x.description })),
         useCredit,
       });
       setDone({ ...r, amount: givenNum, method });
+      setInvoiceDni(null);
       setSelected([]);
       setExtras([]);
       setGiven(null);
@@ -224,6 +233,16 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
       await api.post(`/cobros/cargos/${c.id}/anular`, {});
       toast.ok(`Se sacó «${chargeText(c)}»`);
       setSelected((s) => s.filter((x) => x !== c.id));
+      await reload();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  // Campamento en cuotas: va o no va (es la misma lista que ven los educadores en el campamento)
+  const setGoing = async (p: { kind: PersonKind; id: string; firstName: string }, cp: FamilyCamp, going: boolean) => {
+    try {
+      await api.post('/cobros/campamento', { person: { kind: p.kind, id: p.id }, planId: cp.planId, going });
+      toast.ok(going ? `${p.firstName} va a ${cp.name}: se le cargaron las cuotas` : `${p.firstName} no va a ${cp.name}`);
       await reload();
     } catch (e) {
       toast.error(e);
@@ -265,6 +284,16 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
             )}
             {done.left > 0 ? <div>Quedaron {money(done.left)} a favor para el próximo pago.</div> : null}
             {done.stillOwed > 0 ? <div className="cobro-warn">De lo marcado todavía quedan {money(done.stillOwed)} por pagar.</div> : null}
+            {done.invoice ? (
+              <InvoiceStatus
+                invoices={[done.invoice]}
+                canRetry
+                onChanged={async () => {
+                  const inv = await api.get<InvoiceBrief>(`/arca/invoices/${done.invoice!.id}`);
+                  setDone((d) => (d ? { ...d, invoice: { ...d.invoice!, ...inv } } : d));
+                }}
+              />
+            ) : null}
           </div>
           <div className="cobro-done-actions">
             {done.paymentId ? (
@@ -307,10 +336,27 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
             {v.credit > 0 ? (
               <div className="cobro-credit" id="cobro-saldo-a-favor">
                 Tiene <strong>{money(v.credit)}</strong> a favor de pagos anteriores: se usa solo al cobrar.
+                <ul className="cobro-credit-from">
+                  {v.credits.map((c) => (
+                    <li key={c.paymentId}>
+                      {money(c.rest)} que sobraron el <strong>{formatDate(c.date)}</strong>
+                      {c.receiptNumber ? (
+                        <>
+                          {' '}
+                          en el recibo <Link to={`/contabilidad/recibos/${c.paymentId}`}>{c.receiptNumber}</Link>
+                        </>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
               </div>
             ) : null}
             {v.people.map((p, i) => {
-              const owedIds = p.charges.map((c) => c.id);
+              // «Marcar todo» no marca las cuotas del campamento que vencen más adelante
+              const monthEnd = `${todayIso().slice(0, 7)}-31`;
+              const dueNow = p.charges.filter((c) => !c.campInstallment || !c.dueDate || c.dueDate <= monthEnd);
+              const owedIds = dueNow.map((c) => c.id);
+              const later = p.charges.length - dueNow.length;
               const owedTotal = p.charges.reduce((s, c) => s + c.owed, 0);
               return (
                 <section key={`${p.kind}:${p.id}`} className="cobro-person">
@@ -326,9 +372,9 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
                       </div>
                     </div>
                     <div className="row no-print">
-                      {p.charges.length > 1 ? (
-                        <Button size="sm" variant="secondary" onClick={() => markAll(owedIds)}>
-                          Marcar todo
+                      {owedIds.length > 1 ? (
+                        <Button size="sm" variant="secondary" onClick={() => markAll(owedIds)} title={later ? 'Las cuotas del campamento que vencen más adelante se marcan a mano' : undefined}>
+                          {later ? 'Marcar lo que ya vence' : 'Marcar todo'}
                         </Button>
                       ) : null}
                       {many && i > 0 ? (
@@ -345,6 +391,40 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
                       ) : null}
                     </div>
                   </header>
+                  {p.camps.map((cp) => (
+                    <div key={cp.planId} className="cobro-camp" id={`cobro-camp-${p.id}`}>
+                      <span className="cobro-camp-name">
+                        <Tent /> ¿Va a {cp.name}?
+                      </span>
+                      <div className="cobro-camp-switch" role="group" aria-label={`¿${p.firstName} va a ${cp.name}?`}>
+                        <button type="button" className={cp.going ? 'on' : ''} aria-pressed={cp.going} onClick={() => (cp.going ? undefined : void setGoing(p, cp, true))}>
+                          Va
+                        </button>
+                        {cp.going ? (
+                          <span className="cobro-camp-no">
+                            <ConfirmButton
+                              variant="ghost"
+                              title={`${p.firstName} no va`}
+                              message={`¿${p.firstName} no va a ${cp.name}? Se le sacan las cuotas del campamento que no pagó.`}
+                              confirmLabel="No va"
+                              onConfirm={() => setGoing(p, cp, false)}
+                            >
+                              No va
+                            </ConfirmButton>
+                          </span>
+                        ) : (
+                          <button type="button" className="on off" aria-pressed>
+                            No va
+                          </button>
+                        )}
+                      </div>
+                      {cp.going && cp.total > 0 ? (
+                        <span className="muted cobro-camp-sum">
+                          Paga {money(cp.total)} en cuotas{cp.paid > 0 ? ` · ya pagó ${money(cp.paid)}` : ''}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
                   {p.charges.length ? (
                     <ul className="cobro-charges">
                       {p.charges.map((c) => (
@@ -353,12 +433,16 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
                             <input type="checkbox" checked={selected.includes(c.id)} onChange={() => toggle(c.id)} />
                             <span className="cobro-charge-label">
                               {chargeText(c)}
-                              {c.overdue ? <span className="cobro-overdue">vencida</span> : null}
+                              {c.overdue ? (
+                                <span className="cobro-overdue">vencida</span>
+                              ) : c.campInstallment && c.dueDate ? (
+                                <span className="muted cobro-due"> · vence el {formatDate(c.dueDate)}</span>
+                              ) : null}
                               {c.paid > 0 ? <span className="muted cobro-partial"> · pagó {money(c.paid)} de {money(c.amount)}</span> : null}
                             </span>
                             <span className="cobro-charge-amount">{money(c.owed)}</span>
                           </label>
-                          {c.paid === 0 ? (
+                          {c.paid === 0 && !c.campInstallment ? (
                             <ConfirmButton
                               size="sm"
                               variant="ghost"
@@ -483,10 +567,24 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
             <Field label="El recibo va a nombre de">
               <Input value={payerName ?? v.payerName} onChange={(e) => setPayerName(e.target.value)} id="cobro-a-nombre" />
             </Field>
+            {invoicing ? (
+              <Field
+                label="DNI para la factura (si lo sabés)"
+                hint={`Se hace la Factura C de las cuotas${creditUse > 0 ? '' : ` (${money(cuotasPicked)})`}. Sin DNI sale a consumidor final.`}
+                error={dniValue && (dniValue.length < 7 || dniValue.length > 8) ? 'El DNI tiene 7 u 8 números' : undefined}
+              >
+                <Input value={invoiceDni ?? v.invoicing?.lastDni ?? ''} onChange={(e) => setInvoiceDni(e.target.value)} inputMode="numeric" placeholder="Ej: 30123456" id="cobro-dni-factura" />
+              </Field>
+            ) : null}
             <Field label="Fecha">
               <Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value || todayIso())} />
             </Field>
-            <Button className="cobro-go" onClick={() => setConfirming(true)} disabled={givenNum <= 0 && creditUse <= 0} id="cobro-cobrar">
+            <Button
+              className="cobro-go"
+              onClick={() => setConfirming(true)}
+              disabled={(givenNum <= 0 && creditUse <= 0) || (invoicing && !!dniValue && (dniValue.length < 7 || dniValue.length > 8))}
+              id="cobro-cobrar"
+            >
               <CheckCircle2 /> {givenNum > 0 ? `Cobrar ${money(givenNum)}` : 'Usar el saldo a favor'}
             </Button>
             {total === 0 && givenNum > 0 ? <p className="muted cobro-hint">No marcaste nada: todo lo que entregue queda a favor.</p> : null}
@@ -516,6 +614,7 @@ function FamilyPanel({ person, plan, onBack }: { person: { kind: PersonKind; id:
               </p>
             ) : null}
             {creditUse > 0 ? <p>Se usan {money(creditUse)} del saldo a favor.</p> : null}
+            {invoicing ? <p>Se hace la Factura C de las cuotas {dniValue ? `a nombre del DNI ${dniValue}` : 'a consumidor final'}.</p> : null}
             {picked.length || extras.length ? (
               <ul>
                 {picked.map((c) => (

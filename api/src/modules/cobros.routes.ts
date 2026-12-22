@@ -11,6 +11,7 @@ import { Router, type Request } from 'express';
 import { Op, QueryTypes, type Transaction as SqlTx } from 'sequelize';
 import {
   canGroupWide,
+  campGoingSchema,
   cashEntrySchema,
   CHARGE_CONCEPT_CATEGORY,
   CHARGE_CONCEPT_LABELS,
@@ -28,8 +29,10 @@ import {
   type PersonRef,
 } from '../shared';
 import { sequelize } from '../db';
-import { Adult, Member, MemberGuardian, Guardian, Unit } from '../models';
-import { Account, AppSetting, CashConcept, Category, Charge, Family, FamilyPerson, FeePlan, Movement, Payment, PaymentAllocation } from '../models/treasury';
+import { Adult, AdultAssignment, Member, MemberGuardian, Guardian, Unit } from '../models';
+import { Account, AppSetting, Camp, CampEnrollment, CampUnit, CashConcept, Category, Charge, Family, FamilyPerson, FeePlan, Invoice, Movement, Payment, PaymentAllocation } from '../models/treasury';
+import { recomputeSiblings, resyncScope, unenroll } from '../lib/campFees';
+import { authorizeSoon, draftInvoice, invoiceBrief, loadArcaConfig } from '../lib/arca';
 import { writeAudit } from '../lib/audit';
 import { currentContext } from '../lib/context';
 import { assertOpen, nextReceiptNumber, refreshCharge } from '../lib/fees';
@@ -269,10 +272,35 @@ async function familyView(ref: PersonRef) {
     limit: 12,
   });
   const nameOf = new Map(ordered.map((p) => [refKey(p), p.firstName]));
+  // Campamento anual en cuotas: si cada uno va o no va
+  const plans = await activePlans();
+  const scopeIds = plans.flatMap((pl) => pl.campIds);
+  const enrs = scopeIds.length
+    ? await CampEnrollment.findAll({
+        where: { campId: scopeIds, [Op.or]: [{ memberId: members.length ? members : [NO_ID] }, { adultId: adults.length ? adults : [NO_ID] }] },
+        include: [{ model: Charge, as: 'installmentCharges', attributes: ['amount', 'paidAmount', 'status'], required: false }],
+      })
+    : [];
+  const campsOf = (p: PersonInfo) =>
+    plans
+      .filter((pl) => p.kind === 'adult' || !pl.unitIds.size || (!!p.unit && pl.unitIds.has(p.unit.id)))
+      .map((pl) => {
+        const e = enrs.find((x) => (p.kind === 'member' ? x.memberId : x.adultId) === p.id && pl.campIds.includes(x.campId));
+        const live = (e?.installmentCharges ?? []).filter((c) => c.status !== 'anulado');
+        return {
+          planId: pl.plan.id,
+          name: pl.plan.name,
+          startDate: pl.plan.startDate,
+          going: !!e,
+          total: round2(live.reduce((s, c) => s + c.amount, 0)),
+          paid: round2(live.reduce((s, c) => s + c.paidAmount, 0)),
+        };
+      });
   return {
     family: family ? { id: family.id, name: family.name } : null,
     people: ordered.map((p) => ({
       ...p,
+      camps: campsOf(p),
       charges: charges
         .filter((c) => refKey(chargeOwner(c)) === refKey(p))
         .map((c) => ({
@@ -285,9 +313,13 @@ async function familyView(ref: PersonRef) {
           owed: round2(c.amount - c.paidAmount),
           dueDate: c.dueDate,
           overdue: !!c.dueDate && c.dueDate < todayIso(),
+          // Cuota del campamento: se saca con «No va», no con el tachito
+          campInstallment: c.campEnrollmentId ? c.installment : null,
         })),
     })),
     credit: round2(credit.reduce((s, c) => s + c.rest, 0)),
+    // De dónde viene el saldo a favor: qué día y con qué recibo se dejó
+    credits: credit.map((c) => ({ paymentId: c.id, date: c.date, receiptNumber: c.receiptNumber, rest: c.rest })),
     payments: payments.map((p) => ({
       id: p.id,
       date: p.date,
@@ -303,8 +335,75 @@ async function familyView(ref: PersonRef) {
       left: round2(p.amount - (p.allocations ?? []).reduce((s, a) => s + a.amount, 0)),
     })),
     payerName: await payerSuggestion(main),
+    // Factura C de ARCA: si está encendida, y el último DNI que se usó para esta familia (para no tipearlo cada mes)
+    invoicing: await invoicingFor(payments.map((p) => p.id)),
   };
 }
+
+async function invoicingFor(paymentIds: string[]) {
+  const cfg = await loadArcaConfig();
+  if (!cfg.enabled) return null;
+  const last = paymentIds.length
+    ? await Invoice.findOne({ where: { paymentId: paymentIds, cbteType: 11, docType: 96 }, order: [['createdAt', 'DESC']], attributes: ['docNumber'] })
+    : null;
+  return { environment: cfg.environment, lastDni: last?.docNumber ?? null };
+}
+
+// ===================================================================
+// Campamento anual en cuotas: va o no va (la misma lista que en el campamento)
+// ===================================================================
+/** Los campamentos del Grupo con cuotas que todavía no terminaron, con los de sus unidades. */
+async function activePlans(transaction?: SqlTx) {
+  const plans = (
+    await Camp.findAll({
+      where: { parentCampId: null, status: ['borrador', 'aprobado'], endDate: { [Op.gte]: todayIso() } },
+      include: [{ model: CampUnit, as: 'campUnits', attributes: ['unitId'] }],
+      order: [['startDate', 'ASC']],
+      transaction,
+    })
+  ).filter((c) => c.installments?.length);
+  const out: { plan: Camp; children: Camp[]; campIds: string[]; unitIds: Set<string> }[] = [];
+  for (const plan of plans) {
+    const children = await Camp.findAll({ where: { parentCampId: plan.id }, attributes: ['id', 'name', 'ownerUnitId'], transaction });
+    const unitIds = new Set([...(plan.campUnits ?? []).map((cu) => cu.unitId), ...children.map((c) => c.ownerUnitId).filter((x): x is string => !!x)]);
+    out.push({ plan, children, campIds: [plan.id, ...children.map((c) => c.id)], unitIds });
+  }
+  return out;
+}
+
+cobrosRouter.post(
+  '/campamento',
+  ah(async (req, res) => {
+    assertCobra(req);
+    const data = parse(campGoingSchema, req.body);
+    const pl = (await activePlans()).find((x) => x.plan.id === data.planId);
+    if (!pl) throw badRequest('Ese campamento ya no se está cobrando');
+    const person = await loadPerson(data.person);
+    const who = data.person.kind === 'member' ? { memberId: person.id } : { adultId: person.id };
+    await sequelize.transaction(async (transaction) => {
+      const enr = await CampEnrollment.findOne({ where: { ...who, campId: pl.campIds }, transaction });
+      if (data.going) {
+        if (enr) return;
+        // Va al campamento de su unidad, si hay uno; si no, al del Grupo
+        let unitId = person.unit?.id ?? null;
+        if (person.kind === 'adult') {
+          const a = await AdultAssignment.findOne({ where: { adultId: person.id, year: Number(todayIso().slice(0, 4)), unitId: { [Op.ne]: null } }, attributes: ['unitId'], transaction });
+          unitId = a?.unitId ?? null;
+        }
+        const target = pl.children.find((c) => c.ownerUnitId === unitId) ?? pl.plan;
+        const created = await CampEnrollment.create({ campId: target.id, ...who, cost: person.kind === 'member' ? pl.plan.cost : pl.plan.adultCost, discountPct: 0 }, { transaction });
+        await resyncScope(pl.plan, transaction, new Set([created.id, ...(await recomputeSiblings(pl.plan, transaction))]));
+        await writeAudit({ action: 'create', entity: 'CampEnrollment', entityId: created.id, summary: `${person.lastName}, ${person.firstName} va a ${target.name} (en Cobrar)` }, transaction);
+      } else {
+        if (!enr) return;
+        await unenroll(enr, transaction);
+        await resyncScope(pl.plan, transaction, await recomputeSiblings(pl.plan, transaction));
+        await writeAudit({ action: 'delete', entity: 'CampEnrollment', entityId: enr.id, summary: `${person.lastName}, ${person.firstName} no va a ${pl.plan.name} (en Cobrar)` }, transaction);
+      }
+    });
+    res.json({ ok: true });
+  }),
+);
 
 cobrosRouter.get(
   '/persona/:kind/:id',
@@ -416,6 +515,7 @@ cobrosRouter.post(
 
       // 2) Lo que entrega
       let payment: Payment | null = null;
+      let invoice: Invoice | null = null;
       let left = 0;
       if (data.amount > 0) {
         const receiptNumber = await nextReceiptNumber(Number(data.date.slice(0, 4)), transaction);
@@ -433,7 +533,8 @@ cobrosRouter.post(
           { transaction },
         );
         let rest = data.amount;
-        const groups = new Map<string, { categoryId: string | null; cashConceptId: string | null; amount: number; labels: string[] }>();
+        const cuotas: { amount: number; period: string | null }[] = [];
+        const groups = new Map<string, { categoryId: string | null; cashConceptId: string | null; campId: string | null; amount: number; labels: string[] }>();
         const cache = new Map<string, string | null>();
         const names = new Map<string, string>();
         for (const c of charges) {
@@ -443,9 +544,11 @@ cobrosRouter.post(
           await PaymentAllocation.create({ paymentId: payment.id, chargeId: c.id, amount: part }, { transaction });
           owed.set(c.id, round2(o - part));
           rest = round2(rest - part);
+          if (c.concept === 'cuota') cuotas.push({ amount: part, period: c.period });
           const categoryId = await categoryIdFor(c, cache, transaction);
-          const key = `${categoryId}|${c.cashConceptId ?? ''}`;
-          const g = groups.get(key) ?? { categoryId, cashConceptId: c.cashConceptId, amount: 0, labels: [] };
+          // Lo del campamento queda en ese campamento (así cierra su resultado)
+          const key = `${categoryId}|${c.cashConceptId ?? ''}|${c.campId ?? ''}`;
+          const g = groups.get(key) ?? { categoryId, cashConceptId: c.cashConceptId, campId: c.campId, amount: 0, labels: [] };
           g.amount = round2(g.amount + part);
           const owner = chargeOwner(c);
           if (!names.has(refKey(owner))) names.set(refKey(owner), (await loadPerson(owner, transaction)).firstName);
@@ -453,6 +556,11 @@ cobrosRouter.post(
           groups.set(key, g);
         }
         left = rest;
+        // Factura C de ARCA: solo las cuotas mensuales pagadas por transferencia o Mercado Pago
+        invoice = await draftInvoice(
+          { paymentId: payment.id, method: data.method, cuotas, dni: data.invoiceDni || null, recipientName: data.payerName || `${payer.firstName} ${payer.lastName}`, userId: currentContext().userId },
+          transaction,
+        );
         const who = `${payer.lastName}, ${payer.firstName}`;
         for (const g of groups.values()) {
           await Movement.create(
@@ -462,6 +570,7 @@ cobrosRouter.post(
               accountId: account.id,
               categoryId: g.categoryId,
               cashConceptId: g.cashConceptId,
+              campId: g.campId,
               amount: g.amount,
               description: `${receiptNumber} · ${who} · ${g.labels.join(', ')}`.slice(0, 300),
               paymentId: payment.id,
@@ -501,9 +610,11 @@ cobrosRouter.post(
         transaction,
       );
       const stillOwed = round2(charges.reduce((s, c) => s + owed.get(c.id)!, 0));
-      return { paymentId: payment?.id ?? null, receiptNumber: payment?.receiptNumber ?? null, creditUsed, left: round2(left), paidCharges: paidNow, stillOwed };
+      return { paymentId: payment?.id ?? null, receiptNumber: payment?.receiptNumber ?? null, creditUsed, left: round2(left), paidCharges: paidNow, stillOwed, invoiceId: invoice?.id ?? null };
     });
-    res.status(201).json(result);
+    // Ya guardado el cobro, se pide la factura (si ARCA tarda o falla, el cobro queda igual y se reintenta)
+    const inv = result.invoiceId ? ((await authorizeSoon(result.invoiceId)) ?? (await Invoice.findByPk(result.invoiceId))) : null;
+    res.status(201).json({ ...result, invoice: inv ? invoiceBrief(inv) : null });
   }),
 );
 
@@ -546,6 +657,7 @@ cobrosRouter.post(
     const c = await Charge.findByPk(req.params.id);
     if (!c) throw notFound();
     if (c.paidAmount > 0) throw badRequest('Ya tiene pagos: primero hay que anular el recibo');
+    if (c.campEnrollmentId) throw badRequest('Es una cuota del campamento: si no va, tocá «No va» en el campamento');
     await c.update({ status: 'anulado' });
     await writeAudit({ action: 'update', entity: 'Charge', entityId: c.id, summary: `Cargo anulado: ${chargeLabel(c)} ($ ${c.amount})` });
     res.json({ ok: true });
@@ -682,8 +794,10 @@ cobrosRouter.get(
   ah(async (req, res) => {
     assertCaja(req, 'view');
     const month = /^\d{4}-\d{2}$/.test(String(req.query.month ?? '')) ? String(req.query.month) : todayIso().slice(0, 7);
-    const from = `${month}-01`;
-    const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10);
+    // ?year=AAAA: todo el año, mes por mes
+    const year = /^\d{4}$/.test(String(req.query.year ?? '')) ? String(req.query.year) : null;
+    const from = year ? `${year}-01-01` : `${month}-01`;
+    const next = year ? `${Number(year) + 1}-01-01` : new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10);
     const { map, accounts } = await cobrosAccounts();
     const ids = [...new Set(Object.values(map).filter((a): a is Account => !!a).map((a) => a.id))];
     const balances = await sequelize.query<{ account_id: string; net: string; before: string }>(
@@ -708,10 +822,18 @@ cobrosRouter.get(
             { model: Account, as: 'account', attributes: ['id', 'name'] },
           ],
           order: [['date', 'DESC'], ['createdAt', 'DESC']],
-          limit: 1500,
+          limit: year ? 8000 : 1500,
         })
       : [];
     const sum = (k: 'ingreso' | 'egreso') => round2(movements.filter((m) => m.kind === k).reduce((s, m) => s + m.amount, 0));
+    // Mes por mes (para la vista del año): lo que entró y salió según la fecha en que se movió la plata
+    const months = new Map<string, { month: string; ingreso: number; egreso: number }>();
+    for (const m of movements) {
+      const key = m.date.slice(0, 7);
+      const row = months.get(key) ?? { month: key, ingreso: 0, egreso: 0 };
+      row[m.kind] = round2(row[m.kind] + m.amount);
+      months.set(key, row);
+    }
     // Por concepto (como en el Excel): ingresos y gastos del mes
     const byConcept = new Map<string, { key: string; code: number | null; name: string; ingreso: number; egreso: number }>();
     for (const m of movements) {
@@ -722,6 +844,8 @@ cobrosRouter.get(
     }
     res.json({
       month,
+      year,
+      byMonth: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)),
       accounts: accs,
       total: round2(accs.reduce((s, a) => s + a.balance, 0)),
       start: round2(accs.reduce((s, a) => s + a.start, 0)),

@@ -28,6 +28,8 @@
 .cobro-family-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 1.25rem; }
 .cobro-family-sub { font-size: 0.9rem; font-weight: 400; }
 .cobro-credit { padding: 12px 14px; border-radius: 12px; margin-bottom: 14px; font-size: 1.05rem; background: color-mix(in srgb, var(--ok) 14%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); }
+.cobro-credit-from { margin: 6px 0 0; padding-left: 20px; font-size: 1rem; }
+.cobro-credit-from li { margin: 2px 0; }
 .cobro-person { border-top: 1px solid var(--border); padding: 14px 0 6px; }
 .cobro-person:first-of-type { border-top: none; padding-top: 4px; }
 .cobro-person-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -81,7 +83,8 @@ input.cobro-amount { font-size: 1.6rem; font-weight: 700; padding: 12px 14px; }
 .caja-month { display: flex; align-items: center; gap: 12px; margin: -4px 0 16px; flex-wrap: wrap; }
 .caja-month-name { font-size: 1.4rem; font-weight: 800; min-width: 190px; text-align: center; }
 .caja-stats { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
-.caja-stat { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; }
+.caja-stat { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
+.caja-stat small { overflow-wrap: anywhere; }
 .caja-stat span { color: var(--muted); font-size: 0.95rem; }
 .caja-stat strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
 .caja-stat-main strong { font-size: 1.9rem; }
@@ -94,6 +97,9 @@ input.cobro-amount { font-size: 1.6rem; font-weight: 700; padding: 12px 14px; }
   .cobro-grid { grid-template-columns: 1fr; }
   .cobro-right { position: static; }
   .caja-stats { grid-template-columns: 1fr 1fr; }
+  .caja-stat { padding: 12px; }
+  .caja-stat strong { font-size: clamp(1rem, 5vw, 1.3rem); overflow-wrap: anywhere; }
+  .caja-stat-main strong { font-size: 1.7rem; }
   .caja-stat-main { grid-column: 1 / -1; }
 }
 @media (max-width: 480px) {
@@ -105,4 +111,43 @@ input.cobro-amount { font-size: 1.6rem; font-weight: 700; padding: 12px 14px; }
 @media (max-width: 520px) {
   .modal-footer:has(#cobro-extra-agregar) { flex-direction: column-reverse; align-items: stretch; }
   .modal-footer:has(#cobro-extra-agregar) .btn { width: 100%; justify-content: center; }
+}
+
+/* Caja: un mes o todo el año, mes por mes */
+.caja-view { display: inline-flex; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0 0 12px; }
+.caja-view button { background: none; border: 0; padding: 10px 16px; font: inherit; font-size: 1.02rem; cursor: pointer; color: inherit; }
+.caja-view button + button { border-left: 1px solid var(--border); }
+.caja-view button.on { background: var(--primary); color: var(--primary-fg, #fff); font-weight: 700; }
+.table tr.caja-month-row td { border-top: 2px dashed var(--border); padding-top: 14px; background: none; }
+.table tbody tr.caja-month-row:first-child td { border-top: none; padding-top: 6px; }
+.caja-month-row-name { font-weight: 800; font-size: 1.1rem; margin-right: 12px; }
+.caja-month-row-sum { color: var(--muted); font-size: 0.95rem; white-space: nowrap; }
+@media (max-width: 700px) {
+  .caja-view { display: flex; }
+  .caja-view button { flex: 1; padding: 10px 8px; }
+  .table.stack-sm tr.caja-month-row td { display: block; }
+  .caja-month-row-sum { display: block; white-space: normal; }
+}
+
+/* Campamento en cuotas: va o no va */
+.cobro-camp { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 12px; margin: 0 0 10px; border: 1px dashed var(--border); border-radius: 12px; }
+.cobro-camp-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1.05rem; }
+.cobro-camp-name svg { width: 20px; height: 20px; }
+.cobro-camp-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.cobro-camp-switch > button { background: none; border: 0; padding: 8px 18px; font: inherit; font-size: 1.02rem; cursor: pointer; color: inherit; min-height: 40px; border-radius: 0; }
+.cobro-camp-switch > button + button, .cobro-camp-switch > .cobro-camp-no { border-left: 1px solid var(--border); }
+.cobro-camp-switch > button.on { background: var(--ok); color: #fff; font-weight: 700; }
+.cobro-camp-switch > button.on.off { background: var(--muted); }
+.cobro-camp-no { display: flex; }
+.cobro-camp-no > button { border-radius: 0; min-height: 40px; padding: 8px 18px; font-size: 1.02rem; width: 100%; }
+.cobro-camp-sum { font-size: 0.98rem; }
+.cobro-due { font-size: 0.95rem; }
+@media (max-width: 700px) {
+  .cobro-camp { flex-direction: column; align-items: stretch; }
+  .cobro-camp-switch { display: flex; }
+  .cobro-camp-switch > * { flex: 1; }
+}
+@media (max-width: 700px) {
+  #caja-conceptos .caja-code { display: none; }
+  #caja-conceptos td, #caja-conceptos th { padding-left: 8px; padding-right: 8px; }
 }

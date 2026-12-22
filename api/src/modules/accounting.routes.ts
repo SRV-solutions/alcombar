@@ -46,6 +46,7 @@ import {
   Charge,
   FeePlan,
   GroupEvent,
+  Invoice,
   MemberFeeSetting,
   Movement,
   NATURE,
@@ -57,11 +58,12 @@ import {
 } from '../models/treasury';
 import { accountOr400, assertAccount, canAccount, scopedAccountIds } from '../lib/accountAccess';
 import { writeAudit } from '../lib/audit';
+import { authorizeSoon, cancelPaymentInvoice, invoiceBrief } from '../lib/arca';
 import { programFund, unitForecast } from '../lib/unitBox';
 import { currentContext } from '../lib/context';
 import { sendCsv, toCsv } from '../lib/csv';
 import { ah, badRequest, forbidden, notFound, parse } from '../lib/errors';
-import { assertOpen, isClosed, monthKey, nextReceiptNumber, refreshCharge } from '../lib/fees';
+import { assertOpen, isClosed, monthKey, nextReceiptNumber, refreshCharge, siblingOrder } from '../lib/fees';
 import { assertCan, authorize } from '../middlewares/auth';
 
 export const accountingRouter = Router();
@@ -896,25 +898,6 @@ accountingRouter.post(
   }),
 );
 
-/** Grupos de hermanos: protagonistas de la misma familia para cobrar o que comparten algún responsable. */
-async function siblingOrder(memberIds: string[]) {
-  const links: { memberId: string; guardianId: string }[] = (await MemberGuardian.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'guardianId'] })).map((l) => ({
-    memberId: l.memberId,
-    guardianId: l.guardianId,
-  }));
-  for (const f of await FamilyPerson.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'familyId'] })) links.push({ memberId: f.memberId!, guardianId: `familia:${f.familyId}` });
-  const parent = new Map<string, string>();
-  const find = (x: string): string => {
-    while (parent.get(x) && parent.get(x) !== x) x = parent.get(x)!;
-    return x;
-  };
-  for (const id of memberIds) parent.set(id, id);
-  const byGuardian = new Map<string, string[]>();
-  for (const l of links) byGuardian.set(l.guardianId, [...(byGuardian.get(l.guardianId) ?? []), l.memberId]);
-  for (const ids of byGuardian.values()) for (const id of ids.slice(1)) parent.set(find(id), find(ids[0]));
-  return parent.size ? find : (x: string) => x;
-}
-
 accountingRouter.post(
   '/fees/generate',
   ah(async (req, res) => {
@@ -1241,14 +1224,17 @@ accountingRouter.post(
     if (payment.voided) throw badRequest('El pago ya está anulado');
     const data = parse(voidSchema, req.body ?? {});
     const date = data.date ?? todayIso();
-    await sequelize.transaction(async (transaction) => {
+    const note = await sequelize.transaction(async (transaction) => {
       const allocations = await PaymentAllocation.findAll({ where: { paymentId: payment.id }, transaction });
       await payment.update({ voided: true, voidedAt: new Date() }, { transaction });
       for (const a of allocations) await refreshCharge(a.chargeId, transaction);
       const movements = await Movement.findAll({ where: { paymentId: payment.id, voided: false, reversesId: null }, transaction });
       for (const m of movements) await reverseMovement(m, date, `pago ${payment.receiptNumber} anulado${data.reason ? `: ${data.reason}` : ''}`, transaction);
+      // Si tenía Factura C autorizada, se cancela con una Nota de Crédito C
+      return cancelPaymentInvoice(payment.id, req.user?.id ?? null, transaction);
     });
-    res.json({ ok: true });
+    const done = note ? ((await authorizeSoon(note.id)) ?? note) : null;
+    res.json({ ok: true, creditNote: done ? invoiceBrief(done) : null });
   }),
 );
 
@@ -1281,6 +1267,12 @@ accountingRouter.get(
     if (!payment) throw notFound();
     assertCan(req, 'fees', 'view', payment.member?.unitId ?? null);
     const allocated = round2((payment.allocations ?? []).reduce((s, a) => s + a.amount, 0));
-    res.json({ ...payment.toJSON(), left: round2(payment.amount - allocated) });
+    const invoices = await Invoice.findAll({ where: { paymentId: payment.id }, order: [['cbteType', 'ASC']] });
+    res.json({
+      ...payment.toJSON(),
+      left: round2(payment.amount - allocated),
+      invoices: invoices.map(invoiceBrief),
+      canRetryInvoice: canGroupWide(req.auth, 'fees', 'create'),
+    });
   }),
 );

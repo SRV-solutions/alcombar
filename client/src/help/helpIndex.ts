@@ -182,10 +182,10 @@ export const HELP_INDEX: HelpEntry[] = [
   {
     id: 'nueva-ficha',
     title: 'Nueva ficha de actividad',
-    description: 'Programa → "Nueva ficha": la actividad, destinatarios y propósito (área y competencias), desarrollo y seguridad. Queda en borrador hasta que la mandás a revisión.',
+    description: 'Programa → "Nueva ficha": la actividad, destinatarios y propósito (área y competencias), desarrollo (con la iluminación, si la tiene, y el recupero) y seguridad. Queda en borrador hasta que la mandás a revisión.',
     path: '/programa/fichas/nueva',
     section: 'Programa',
-    keywords: ['nueva ficha', 'crear ficha', 'cargar actividad', 'armar actividad', 'planificar actividad'],
+    keywords: ['nueva ficha', 'crear ficha', 'cargar actividad', 'armar actividad', 'planificar actividad', 'iluminación', 'iluminacion', 'recupero'],
     show: can('activities', 'create'),
   },
   {
@@ -385,8 +385,58 @@ export const HELP_INDEX: HelpEntry[] = [
       'Tesorería → Caja de Secretaría: cuánto hay en la caja, lo que entró y salió en el mes por concepto (los códigos del Excel) y cada movimiento. Con «Anotar un ingreso» o «Anotar un gasto» se carga lo que no es un cobro a una familia.',
     path: '/contabilidad/caja',
     section: 'Tesorería',
-    keywords: ['caja', 'secretaría', 'excel', 'gasto', 'ingreso', 'concepto', 'código', 'mantenimiento', 'saldo', 'cuánto hay', 'mes'],
+    keywords: ['caja', 'secretaría', 'excel', 'gasto', 'ingreso', 'concepto', 'código', 'mantenimiento', 'saldo', 'cuánto hay', 'mes', 'año', 'mes por mes', 'todo el año'],
     show: (c) => c.canAll('accounting', 'view'),
+  },
+  {
+    id: 'cobrar-factura',
+    title: 'Factura C de ARCA al cobrar cuotas por transferencia o Mercado Pago',
+    description:
+      'Si Tesorería encendió la factura electrónica, al cobrar cuotas mensuales por transferencia o Mercado Pago aparece «DNI para la factura»: poné el DNI de quien paga (o dejalo vacío y sale a consumidor final). La factura es solo por las cuotas; en efectivo sale solo el recibo. Queda en el recibo, con «Ver e imprimir».',
+    path: '/contabilidad/cobrar',
+    section: 'Tesorería',
+    keywords: ['factura', 'arca', 'afip', 'factura c', 'factura electrónica', 'cae', 'dni', 'consumidor final', 'transferencia', 'mercado pago'],
+    show: (c) => c.canAll('fees', 'create'),
+  },
+  {
+    id: 'factura-no-salio',
+    title: 'La factura no salió o ARCA la rechazó',
+    description:
+      'Abrí el recibo. «Todavía no salió»: ARCA no contestó; la app la vuelve a pedir sola cada 10 minutos (o tocá «Pedirla ahora»). «ARCA no aceptó»: lee el motivo, corregí el DNI (o dejalo vacío) y tocá «Volver a pedirla». El cobro queda guardado igual.',
+    path: '/contabilidad/cobrar',
+    section: 'Tesorería',
+    keywords: ['factura rechazada', 'no salió la factura', 'arca no contesta', 'reintentar factura', 'error factura', 'cae'],
+    show: (c) => c.canAll('fees', 'create'),
+  },
+  {
+    id: 'arca-configurar',
+    title: 'Configurar la factura electrónica (ARCA)',
+    description:
+      'Tesorería → Factura electrónica: 1) datos del Grupo y punto de venta para web services; 2) la app arma el pedido de certificado, se sube a ARCA con la clave fiscal y se pega el certificado que devuelve; 3) «Probar conexión» y encenderla (primero de prueba, después real). Si se anula un cobro facturado, sale sola la nota de crédito.',
+    path: '/contabilidad/arca',
+    section: 'Tesorería',
+    keywords: ['arca', 'afip', 'certificado', 'clave fiscal', 'punto de venta', 'homologación', 'web services', 'wsfe', 'csr', 'nota de crédito', 'factura electrónica'],
+    show: (c) => c.canAll('accounting', 'approve'),
+  },
+  {
+    id: 'campamento-cuotas',
+    title: 'Precio y cuotas del campamento del año',
+    description:
+      'En el campamento del Grupo → «Inscripción y legajo» → «Precio y cuotas del campamento»: Administración pone el precio por chico y por adulto, cuánto menos pagan los hermanos y las cuotas con su vencimiento. Las unidades usan esos mismos precios. Las becas se ponen en cada inscripto.',
+    path: '/campamentos',
+    section: 'Tesorería',
+    keywords: ['campamento', 'cuotas del campamento', 'precio campamento', 'vencimiento', 'hermanos', 'beca', 'adultos', 'campamento anual'],
+    show: (c) => c.canAll('fees', 'edit'),
+  },
+  {
+    id: 'campamento-va',
+    title: '¿Va al campamento? Marcarlo al cobrar',
+    description:
+      'En Cobrar, cada chico tiene «¿Va a …?» con «Va» y «No va». Al marcar «Va» se le cargan las cuotas del campamento (con su vencimiento); es la misma lista que ven los educadores en el campamento. Si ya pagó alguna cuota, para sacarlo hay que hablar con Tesorería.',
+    path: '/contabilidad/cobrar',
+    section: 'Tesorería',
+    keywords: ['va al campamento', 'no va', 'inscribir campamento', 'cuotas campamento', 'campamento anual'],
+    show: (c) => c.canAll('fees', 'create'),
   },
   {
     id: 'cuotas',

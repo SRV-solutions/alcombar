@@ -43,8 +43,17 @@ export interface LegajoRow {
   adult: (AdultMini & { dni: string | null }) | null;
   cost: number;
   discountPct: number;
+  /** Descuento por hermano (el mayor paga entero). */
+  siblingDiscount: number;
   net: number;
-  charge: { id: string; amount: number; paid: number; status: 'pendiente' | 'parcial' | 'pagado' | 'anulado' } | null;
+  /** Lo que se le cobra: su único cargo o la suma de sus cuotas (con cada cuota). */
+  charge: {
+    id: string | null;
+    amount: number;
+    paid: number;
+    status: 'pendiente' | 'parcial' | 'pagado' | 'anulado';
+    installments: { id: string; n: number | null; amount: number; paid: number; status: 'pendiente' | 'parcial' | 'pagado' | 'anulado'; dueDate: string | null }[];
+  } | null;
   authorizationPresented: boolean;
   authorizationDate: string | null;
   /** Autorización firmada en la app (si hay). */
@@ -96,6 +105,18 @@ export interface CampShoppingRow {
   quantity: string | null;
   bought: boolean;
   notes: string | null;
+}
+
+/** Precio y cuotas del campamento (los pone Administración en el campamento del Grupo). */
+export interface CampFeePlan {
+  campId: string;
+  name: string;
+  /** true: es este campamento; false: es el del Grupo del que cuelga. */
+  here: boolean;
+  cost: number;
+  adultCost: number;
+  siblingDiscount: number;
+  installments: { dueDate: string; amount: number }[];
 }
 
 export interface CampDetail {
@@ -165,6 +186,11 @@ export interface CampDetail {
   canEditGrid: boolean;
   /** Lo paga el fondo de programa de la unidad. */
   paidByFund: boolean;
+  adultCost: number;
+  siblingDiscount: number;
+  installments: { dueDate: string; amount: number }[];
+  feePlan: CampFeePlan | null;
+  canEditFeePlan: boolean;
   /** Si lo paga el fondo: cómo viene la caja de la unidad (solo si la puede ver). */
   fund: UnitForecast | null;
 }

@@ -118,4 +118,41 @@ export interface Receipt extends Omit<PaymentRow, 'allocations' | 'memberId'> {
   }[];
   /** Lo que quedó a favor (sin usar) de este pago. */
   left: number;
+  /** Factura C de ARCA (y su nota de crédito, si se anuló el cobro). */
+  invoices?: InvoiceBrief[];
+  canRetryInvoice?: boolean;
 }
+
+export type InvoiceStatus = 'pendiente' | 'autorizada' | 'rechazada' | 'error' | 'anulada';
+export interface InvoiceBrief {
+  id: string;
+  kind: 'factura' | 'nota';
+  status: InvoiceStatus;
+  environment: 'homologacion' | 'produccion';
+  number: number | null;
+  pointOfSale: number;
+  amount: number;
+  date: string;
+  docNumber: string | null;
+  message: string | null;
+}
+
+/** La factura completa, para imprimir. */
+export interface InvoiceFull extends InvoiceBrief {
+  cbteType: number;
+  serviceFrom: string;
+  serviceTo: string;
+  docType: number;
+  recipientName: string | null;
+  description: string | null;
+  cae: string | null;
+  caeDue: string | null;
+  qr: string | null;
+  canRetry: boolean;
+  issuer: { cuit: string; businessName: string; address: string; ivaCondition: string; iibb: string; activityStart: string | null };
+  payment: { id: string; receiptNumber: string | null; method: string; date: string; amount: number } | null;
+  cancels: { id: string; cbteType: number; pointOfSale: number; number: number | null; date: string } | null;
+}
+
+/** 00007-00000012 */
+export const invoiceNumber = (pto: number, n: number | null) => `${String(pto).padStart(5, '0')}-${n == null ? '········' : String(n).padStart(8, '0')}`;

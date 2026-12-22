@@ -1,3 +1,4 @@
+import { CampFeePlanCard } from './CampFeePlanCard';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -367,6 +368,7 @@ function LegajoTab({ c, refetch }: { c: CampDetail; refetch: () => unknown }) {
   };
   return (
     <div className="stack">
+      <CampFeePlanCard c={c} refetch={refetch} />
       {!c.ownerUnitId && c.childCamps.length ? (
         <div className="alert alert-info">Cada unidad inscribe a sus protagonistas y adultos en su propio campamento (están en «Datos» → Campamentos de las unidades).</div>
       ) : null}
@@ -514,10 +516,11 @@ function LegajoTab({ c, refetch }: { c: CampDetail; refetch: () => unknown }) {
                     </span>
                   </td>
                   <td className="num">
-                    {l.kind === 'protagonista' ? (
+                    {l.kind === 'protagonista' || l.charge ? (
                       <>
                         <Money value={l.net} />
-                        {l.discountPct ? <div className="muted">−{l.discountPct}%</div> : null}
+                        {l.siblingDiscount ? <div className="muted">hermano −{formatMoney(l.siblingDiscount)}</div> : null}
+                        {l.discountPct ? <div className="muted">beca −{l.discountPct}%</div> : null}
                       </>
                     ) : (
                       <span className="muted">—</span>
@@ -525,10 +528,17 @@ function LegajoTab({ c, refetch }: { c: CampDetail; refetch: () => unknown }) {
                   </td>
                   <td>
                     {l.charge ? (
-                      <Badge tone={l.charge.status === 'pagado' ? 'ok' : l.charge.status === 'parcial' ? 'info' : l.charge.status === 'anulado' ? 'neutral' : 'warn'}>
-                        {CHARGE_STATUS_LABELS[l.charge.status]}
-                        {l.charge.status === 'parcial' ? ` ${formatMoney(l.charge.paid)}` : ''}
-                      </Badge>
+                      <>
+                        <Badge tone={l.charge.status === 'pagado' ? 'ok' : l.charge.status === 'parcial' ? 'info' : l.charge.status === 'anulado' ? 'neutral' : 'warn'}>
+                          {CHARGE_STATUS_LABELS[l.charge.status]}
+                          {l.charge.status === 'parcial' ? ` ${formatMoney(l.charge.paid)}` : ''}
+                        </Badge>
+                        {l.charge.installments.length > 1 ? (
+                          <div className="muted legajo-inst">
+                            {l.charge.installments.filter((i) => i.status === 'pagado').length} de {l.charge.installments.length} cuotas pagas
+                          </div>
+                        ) : null}
+                      </>
                     ) : l.kind === 'protagonista' ? (
                       <span className="muted">Sin cargo</span>
                     ) : null}
@@ -570,7 +580,7 @@ function LegajoTab({ c, refetch }: { c: CampDetail; refetch: () => unknown }) {
         Documentación. Los pagos del campamento se registran en la ficha del protagonista → Pagos.
       </p>
       {picking ? <EnrollPicker c={c} onClose={() => setPicking(false)} onDone={refetch} /> : null}
-      {editing ? <EnrollmentDialog l={editing} onClose={() => setEditing(null)} onSaved={refetch} /> : null}
+      {editing ? <EnrollmentDialog l={editing} paying={!!c.feePlan} onClose={() => setEditing(null)} onSaved={refetch} /> : null}
     </div>
   );
 }
@@ -693,7 +703,8 @@ function EnrollPicker({ c, onClose, onDone }: { c: CampDetail; onClose: () => vo
   );
 }
 
-function EnrollmentDialog({ l, onClose, onSaved }: { l: LegajoRow; onClose: () => void; onSaved: () => unknown }) {
+/** paying: el campamento tiene cuotas, así que los adultos también pagan (su precio y su beca se pueden cambiar). */
+function EnrollmentDialog({ l, paying, onClose, onSaved }: { l: LegajoRow; paying?: boolean; onClose: () => void; onSaved: () => unknown }) {
   const toast = useToast();
   type F = z.input<typeof enrollmentSchema>;
   const { register, handleSubmit, formState, setError, watch } = useForm<F>({
@@ -736,19 +747,17 @@ function EnrollmentDialog({ l, onClose, onSaved }: { l: LegajoRow; onClose: () =
       }
     >
       <form className="form-grid" onSubmit={onSubmit} noValidate>
-        {l.kind === 'protagonista' ? (
+        {l.kind === 'protagonista' || paying ? (
           <>
-            <Field label="Costo" error={e.cost?.message}>
+            <Field label="Precio" error={e.cost?.message} hint={l.siblingDiscount ? `Por ser hermano paga ${formatMoney(l.siblingDiscount)} menos` : undefined}>
               <Input type="number" step="0.01" min="0" {...register('cost')} />
             </Field>
-            <Field label="Descuento / beca (%)" error={e.discountPct?.message} hint={`A pagar: ${formatMoney(Math.round(cost * (1 - pct / 100) * 100) / 100)}`}>
+            <Field
+              label="Beca (%)"
+              error={e.discountPct?.message}
+              hint={`A pagar: ${formatMoney(Math.round(Math.max(0, cost - (l.kind === 'protagonista' ? l.siblingDiscount : 0)) * (1 - pct / 100) * 100) / 100)}`}
+            >
               <Input type="number" min="0" max="100" {...register('discountPct')} />
-            </Field>
-            <Field label=" ">
-              <Checkbox label="Presentó la autorización firmada" {...register('authorizationPresented')} />
-            </Field>
-            <Field label="Fecha de la autorización">
-              <Input type="date" {...register('authorizationDate')} />
             </Field>
           </>
         ) : (
@@ -757,6 +766,16 @@ function EnrollmentDialog({ l, onClose, onSaved }: { l: LegajoRow; onClose: () =
             <input type="hidden" {...register('discountPct')} />
           </>
         )}
+        {l.kind === 'protagonista' ? (
+          <>
+            <Field label=" ">
+              <Checkbox label="Presentó la autorización firmada" {...register('authorizationPresented')} />
+            </Field>
+            <Field label="Fecha de la autorización">
+              <Input type="date" {...register('authorizationDate')} />
+            </Field>
+          </>
+        ) : null}
         <Field label=" " full>
           <Checkbox label="Presentó copia del DNI" {...register('dniPresented')} />
         </Field>

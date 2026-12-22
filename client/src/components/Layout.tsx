@@ -49,6 +49,7 @@ import {
   BookOpen,
   Handshake,
   Vote,
+  ReceiptText,
 } from 'lucide-react';
 import type { Action, ModuleKey } from '@shared';
 import { useAuth } from '../lib/auth';
@@ -132,6 +133,7 @@ const SECTIONS: { title?: string; icon?: ReactNode; items: NavItem[] }[] = [
     items: [
       { to: '/contabilidad/cobrar', label: 'Cobrar', icon: <HandCoins />, perm: ['fees', 'create'], groupWide: true },
       { to: '/contabilidad/caja', label: 'Caja de Secretaría', icon: <Wallet />, perm: ['accounting', 'view'], groupWide: true },
+      { to: '/contabilidad/arca', label: 'Factura electrónica', icon: <ReceiptText />, perm: ['accounting', 'approve'], groupWide: true },
       { to: '/contabilidad/caja-unidad', label: 'Caja de la unidad', icon: <PiggyBank />, perm: ['accounting', 'view'] },
       { to: '/contabilidad', label: 'Contabilidad', icon: <Landmark />, perm: ['accounting', 'view'], end: true },
       { to: '/contabilidad/cuotas', label: 'Cuotas y pagos', icon: <Coins />, perm: ['fees', 'view'] },

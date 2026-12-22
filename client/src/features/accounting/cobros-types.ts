@@ -1,3 +1,4 @@
+import type { InvoiceBrief } from './types';
 import type { PaymentMethod, PersonKind } from '@shared';
 
 /** Resultado del buscador de Cobrar (chico o adulto). */
@@ -23,6 +24,18 @@ export interface FamilyCharge {
   owed: number;
   dueDate: string | null;
   overdue: boolean;
+  /** Número de cuota del campamento (null en los demás cargos). */
+  campInstallment: number | null;
+}
+
+/** Campamento en cuotas que se está cobrando: si la persona va o no. */
+export interface FamilyCamp {
+  planId: string;
+  name: string;
+  startDate: string;
+  going: boolean;
+  total: number;
+  paid: number;
 }
 
 export interface FamilyPersonView {
@@ -36,6 +49,7 @@ export interface FamilyPersonView {
   active: boolean;
   unit: { id: string; code: string; name: string; branch: string } | null;
   charges: FamilyCharge[];
+  camps: FamilyCamp[];
 }
 
 export interface FamilyPayment {
@@ -53,9 +67,13 @@ export interface FamilyView {
   family: { id: string; name: string } | null;
   people: FamilyPersonView[];
   credit: number;
+  /** De qué recibo (y de qué día) viene cada parte del saldo a favor. */
+  credits: { paymentId: string; date: string; receiptNumber: string | null; rest: number }[];
   payments: FamilyPayment[];
   payerName: string;
   canVoid: boolean;
+  /** Factura C de ARCA encendida (null: apagada) y el último DNI que se usó para esta familia. */
+  invoicing: { environment: 'homologacion' | 'produccion'; lastDni: string | null } | null;
 }
 
 export interface CashConceptRow {
@@ -80,10 +98,14 @@ export interface CobroResult {
   left: number;
   paidCharges: number;
   stillOwed: number;
+  invoice: InvoiceBrief | null;
 }
 
 export interface CajaView {
   month: string;
+  /** Vista de todo el año (null: un mes). */
+  year: string | null;
+  byMonth: { month: string; ingreso: number; egreso: number }[];
   accounts: { id: string; name: string; type: string; balance: number; start: number }[];
   total: number;
   start: number;

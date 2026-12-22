@@ -7,7 +7,8 @@
 import { QueryTypes, type Transaction as SqlTx } from 'sequelize';
 import { MONTH_NAMES, round2 } from '../shared';
 import { sequelize } from '../db';
-import { Charge, PeriodClose } from '../models/treasury';
+import { MemberGuardian } from '../models';
+import { Charge, FamilyPerson, PeriodClose } from '../models/treasury';
 import { badRequest } from './errors';
 
 export const monthKey = (iso: string) => ({ year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) });
@@ -46,4 +47,26 @@ export async function nextReceiptNumber(year: number, transaction: SqlTx) {
     { type: QueryTypes.SELECT, replacements: { prefix: `R-${year}-%` }, transaction },
   );
   return `R-${year}-${String((row?.n ?? 0) + 1).padStart(4, '0')}`;
+}
+
+/**
+ * Grupos de hermanos: protagonistas de la misma familia para cobrar o que comparten algún responsable.
+ * Devuelve una función que da el mismo valor para los hermanos.
+ */
+export async function siblingOrder(memberIds: string[], transaction?: SqlTx) {
+  const links: { memberId: string; guardianId: string }[] = (
+    await MemberGuardian.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'guardianId'], transaction })
+  ).map((l) => ({ memberId: l.memberId, guardianId: l.guardianId }));
+  for (const f of await FamilyPerson.findAll({ where: { memberId: memberIds }, attributes: ['memberId', 'familyId'], transaction }))
+    links.push({ memberId: f.memberId!, guardianId: `familia:${f.familyId}` });
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    while (parent.get(x) && parent.get(x) !== x) x = parent.get(x)!;
+    return x;
+  };
+  for (const id of memberIds) parent.set(id, id);
+  const byGuardian = new Map<string, string[]>();
+  for (const l of links) byGuardian.set(l.guardianId, [...(byGuardian.get(l.guardianId) ?? []), l.memberId]);
+  for (const ids of byGuardian.values()) for (const id of ids.slice(1)) parent.set(find(id), find(ids[0]));
+  return parent.size ? find : (x: string) => x;
 }

@@ -40,6 +40,7 @@ import {
   formatMoney,
   GROUP_INFO,
   hasProgramWoodBadge,
+  campFeePlanSchema,
   enrollSchema,
   round2,
   splitMeetingNotes,
@@ -67,6 +68,7 @@ import {
   GroupEvent,
   Movement,
 } from '../models/treasury';
+import { chargesSummary, enrollmentNet, planOf, recomputeSiblings, resyncScope, scopeOf, syncEnrollmentCharges, unenroll } from '../lib/campFees';
 import { writeAudit } from '../lib/audit';
 import { notifyInApp, notifyReferents, unitTeamRecipients } from '../lib/notify';
 import { currentContext } from '../lib/context';
@@ -99,33 +101,6 @@ function assertCampPerm(req: Request, camp: Camp, action: 'edit' | 'delete' | 'a
   if (!can(req.auth, 'camps', action, camp.ownerUnitId)) throw forbidden();
 }
 const campOwner = async (req: Request) => (await Camp.findByPk(req.params.id, { attributes: ['ownerUnitId'] }))?.ownerUnitId;
-
-/** Costo neto de una inscripción. */
-const netCost = (cost: number, discountPct: number) => round2(cost * (1 - discountPct / 100));
-
-/** Crea/actualiza/anula el cargo de campamento de una inscripción. */
-async function syncCharge(enr: CampEnrollment, camp: Camp, transaction: SqlTx) {
-  if (!enr.memberId) return;
-  const amount = netCost(enr.cost, enr.discountPct);
-  const charge = enr.chargeId ? await Charge.findByPk(enr.chargeId, { transaction }) : null;
-  if (charge && charge.status !== 'anulado') {
-    if (amount < charge.paidAmount - 0.001) throw badRequest('El costo no puede quedar por debajo de lo que ya pagó');
-    if (amount <= 0) {
-      if (charge.paidAmount > 0) throw badRequest('Ya tiene pagos: no se puede dejar en $ 0');
-      await charge.update({ status: 'anulado' }, { transaction });
-      return;
-    }
-    const status = charge.paidAmount >= amount - 0.001 ? 'pagado' : charge.paidAmount > 0 ? 'parcial' : 'pendiente';
-    await charge.update({ amount, status, description: `Campamento: ${camp.name}`, dueDate: camp.startDate }, { transaction });
-    return;
-  }
-  if (amount <= 0) return;
-  const created = await Charge.create(
-    { memberId: enr.memberId, concept: 'campamento', campId: camp.id, period: null, description: `Campamento: ${camp.name}`, amount, paidAmount: 0, dueDate: camp.startDate, status: 'pendiente' },
-    { transaction },
-  );
-  await enr.update({ chargeId: created.id }, { transaction });
-}
 
 // ===================================================================
 // Feed para calendario y progresión (datos no sensibles)
@@ -276,8 +251,8 @@ async function followParent(parent: Camp, before: CampFollowSnapshot, transactio
     if (!keys.length) continue;
     await ch.update(patch, { transaction });
     // El nombre y las fechas también salen en los cargos de los inscriptos
-    const enrs = await CampEnrollment.findAll({ where: { campId: ch.id, chargeId: { [Op.ne]: null } }, transaction });
-    for (const e of enrs) await syncCharge(e, ch, transaction);
+    const enrs = await CampEnrollment.findAll({ where: { campId: ch.id }, transaction });
+    for (const e of enrs) await syncEnrollmentCharges(e, ch, transaction);
     const changed = [...new Set(keys.map((k) => FOLLOW_LABEL[k]))];
     await writeAudit({ action: 'update', entity: 'Camp', entityId: ch.id, summary: `${ch.name}: sigue a «${parent.name}» (${changed.join(', ')})` }, transaction);
     out.push({ child: ch, changed });
@@ -376,7 +351,7 @@ campsRouter.put(
     const data = parse(enrollmentSchema, req.body);
     await sequelize.transaction(async (transaction) => {
       await enr.update(data, { transaction });
-      await syncCharge(enr, camp, transaction);
+      await syncEnrollmentCharges(enr, camp, transaction);
     });
     res.json({ ok: true });
   }),
@@ -384,16 +359,12 @@ campsRouter.put(
 campsRouter.delete(
   '/enrollments/:eid',
   ah(async (req, res) => {
-    const { enr } = await enrollmentWithCamp(req);
+    const { enr, camp } = await enrollmentWithCamp(req);
     await sequelize.transaction(async (transaction) => {
-      if (enr.chargeId) {
-        const charge = await Charge.findByPk(enr.chargeId, { transaction });
-        if (charge && charge.status !== 'anulado') {
-          if (charge.paidAmount > 0) throw badRequest('Ya pagó parte del campamento: anulá primero el pago desde su cuenta (Pagos)');
-          await charge.update({ status: 'anulado' }, { transaction });
-        }
-      }
-      await enr.destroy({ transaction });
+      await unenroll(enr, transaction);
+      // Si era el hermano mayor, ahora le toca pagar entero a otro
+      const plan = await planOf(camp, transaction);
+      if (plan) await resyncScope(plan, transaction, await recomputeSiblings(plan, transaction));
     });
     res.json({ ok: true });
   }),
@@ -674,6 +645,7 @@ campsRouter.get(
           },
           { model: Adult, as: 'adult', attributes: [...adultAttrs, 'dni'] },
           { model: Charge, as: 'charge', attributes: ['id', 'amount', 'paidAmount', 'status'] },
+          { model: Charge, as: 'installmentCharges', attributes: ['id', 'amount', 'paidAmount', 'status', 'installment', 'dueDate'], required: false },
         ],
       }),
       CampBudgetLine.findAll({ where: { campId: camp.id }, order: [['sortOrder', 'ASC'], ['createdAt', 'ASC']] }),
@@ -705,8 +677,14 @@ campsRouter.get(
           adult: e.adult,
           cost: e.cost,
           discountPct: e.discountPct,
-          net: netCost(e.cost, e.discountPct),
-          charge: e.charge ? { id: e.charge.id, amount: e.charge.amount, paid: e.charge.paidAmount, status: e.charge.status } : null,
+          siblingDiscount: e.siblingDiscount,
+          net: enrollmentNet(e),
+          // Con cuotas: la suma de sus cuotas (y cada una); sin cuotas: su único cargo
+          charge: e.installmentCharges?.length
+            ? (({ installments, ...sum }) => ({ id: null, ...sum, installments }))(chargesSummary(e.installmentCharges) ?? { amount: 0, paid: 0, status: 'anulado' as const, installments: [] })
+            : e.charge
+              ? { id: e.charge.id, amount: e.charge.amount, paid: e.charge.paidAmount, status: e.charge.status, installments: [] }
+              : null,
           authorizationPresented: e.authorizationPresented,
           authorizationDate: e.authorizationDate,
           signedAuthorization: (() => {
@@ -835,8 +813,14 @@ campsRouter.get(
     const chiefCourses = camp.responsibleAdultId
       ? await AdultCourse.findAll({ where: { adultId: camp.responsibleAdultId }, include: [{ model: Course, as: 'course', attributes: ['name'] }] })
       : [];
+    // Precio y cuotas: los del campamento del Grupo (si este cuelga de él) o los propios
+    const plan = await planOf(camp);
     res.json({
       ...camp.toJSON(),
+      feePlan: plan
+        ? { campId: plan.id, name: plan.name, here: plan.id === camp.id, cost: plan.cost, adultCost: plan.adultCost, siblingDiscount: plan.siblingDiscount, installments: plan.installments }
+        : null,
+      canEditFeePlan: !camp.parentCampId && camp.status !== 'rendido' && canGroupWide(req.auth, 'fees', 'edit'),
       responsibleWoodBadge: camp.responsibleAdultId ? hasProgramWoodBadge(chiefCourses.map((c) => ({ name: c.course?.name ?? '' }))) : null,
       program,
       nights: campNights(camp.startDate, camp.endDate),
@@ -957,6 +941,46 @@ campsRouter.post(
   }),
 );
 
+// ---- Precio y cuotas del campamento (Administración) ----
+campsRouter.put(
+  '/:id/fee-plan',
+  ah(async (req, res) => {
+    const camp = await loadCamp(req.params.id);
+    if (!canViewCamp(req, camp)) throw forbidden();
+    if (!canGroupWide(req.auth, 'fees', 'edit')) throw forbidden('El precio y las cuotas del campamento los pone Administración (Tesorería o Secretaría)');
+    if (camp.parentCampId) throw badRequest('El precio y las cuotas se ponen en el campamento del Grupo');
+    if (camp.status === 'rendido') throw badRequest('El campamento ya está rendido');
+    const data = parse(campFeePlanSchema, req.body);
+    const installments = [...data.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map((i) => ({ dueDate: i.dueDate, amount: round2(i.amount) }));
+    const old = { cost: camp.cost, adultCost: camp.adultCost };
+    await sequelize.transaction(async (transaction) => {
+      await camp.update({ cost: data.cost, adultCost: data.adultCost, siblingDiscount: data.siblingDiscount, installments }, { transaction });
+      const scope = await scopeOf(camp, transaction);
+      // Los campamentos de las unidades muestran el mismo precio
+      for (const ch of scope.slice(1)) if (!ch.paidByFund && Math.abs(ch.cost - data.cost) > 0.001) await ch.update({ cost: data.cost }, { transaction });
+      // Los inscriptos que tenían el precio anterior pasan al nuevo (los que tenían otro precio a mano, lo conservan)
+      const enrs = await CampEnrollment.findAll({ where: { campId: scope.map((c) => c.id) }, transaction });
+      for (const e of enrs) {
+        const prev = e.memberId ? old.cost : old.adultCost;
+        const next = e.memberId ? data.cost : data.adultCost;
+        if (Math.abs(e.cost - prev) < 0.001 && Math.abs(prev - next) > 0.001) await e.update({ cost: next }, { transaction });
+      }
+      await recomputeSiblings(camp, transaction);
+      await resyncScope(camp, transaction);
+      await writeAudit(
+        {
+          action: 'update',
+          entity: 'Camp',
+          entityId: camp.id,
+          summary: `${camp.name}: precio $ ${data.cost} (adultos $ ${data.adultCost}, hermanos $ ${data.siblingDiscount} menos) en ${installments.length || 1} ${installments.length > 1 ? 'cuotas' : 'pago'}`,
+        },
+        transaction,
+      );
+    });
+    res.json({ ok: true });
+  }),
+);
+
 campsRouter.put(
   '/:id',
   authorize('camps', 'edit', campOwner),
@@ -970,6 +994,9 @@ campsRouter.put(
       if (!data.ownerUnitId) throw badRequest('Revisá los datos', { paidByFund: 'Solo un campamento de una unidad lo paga su fondo' });
       data.cost = 0;
     }
+    // Con cuotas, el precio lo pone Administración en «Cuotas del campamento» (acá no se cambia)
+    const plan = await planOf(camp);
+    if (plan) data.cost = camp.cost;
     const oldCost = camp.cost;
     const oldUnitIds = [...new Set([...(camp.ownerUnitId ? [camp.ownerUnitId] : []), ...campUnitIds(camp)])];
     const newUnitIds = [...new Set([...(data.ownerUnitId ? [data.ownerUnitId] : []), ...data.unitIds])];
@@ -986,12 +1013,12 @@ campsRouter.put(
         for (const e of enrs) {
           if (Math.abs(e.cost - oldCost) > 0.001) continue;
           await e.update({ cost: data.cost }, { transaction });
-          await syncCharge(e, camp, transaction);
+          await syncEnrollmentCharges(e, camp, transaction);
         }
       } else {
         // Nombre o fecha: se refleja en los cargos
-        const enrs = await CampEnrollment.findAll({ where: { campId: camp.id, chargeId: { [Op.ne]: null } }, transaction });
-        for (const e of enrs) await syncCharge(e, camp, transaction);
+        const enrs = await CampEnrollment.findAll({ where: { campId: camp.id }, transaction });
+        for (const e of enrs) await syncEnrollmentCharges(e, camp, transaction);
       }
       // Campamento del Grupo: los de las unidades que cuelgan de él se actualizan solos
       if (!camp.ownerUnitId && !camp.parentCampId) followed = await followParent(camp, before, transaction);
@@ -1490,19 +1517,26 @@ campsRouter.post(
     const members = memberIds.length ? await Member.findAll({ where: { id: memberIds }, attributes: ['id', 'unitId', 'status'] }) : [];
     const adults = data.adultIds.length ? await Adult.findAll({ where: { id: data.adultIds }, attributes: ['id'] }) : [];
     const existing = await CampEnrollment.findAll({ where: { campId: camp.id }, attributes: ['memberId', 'adultId'] });
+    const plan = await planOf(camp);
     let added = 0;
     await sequelize.transaction(async (transaction) => {
+      const created = new Set<string>();
       for (const m of members) {
         if (existing.some((e) => e.memberId === m.id)) continue;
-        const enr = await CampEnrollment.create({ campId: camp.id, memberId: m.id, cost: camp.cost, discountPct: 0 }, { transaction });
-        await syncCharge(enr, camp, transaction);
+        const enr = await CampEnrollment.create({ campId: camp.id, memberId: m.id, cost: plan ? plan.cost : camp.cost, discountPct: 0 }, { transaction });
+        if (plan) created.add(enr.id);
+        else await syncEnrollmentCharges(enr, camp, transaction, null);
         added++;
       }
       for (const a of adults) {
         if (existing.some((e) => e.adultId === a.id)) continue;
-        await CampEnrollment.create({ campId: camp.id, adultId: a.id, cost: 0, discountPct: 0 }, { transaction });
+        // Con cuotas, los adultos pagan el precio de adultos; sin cuotas, como siempre, no se les cobra
+        const enr = await CampEnrollment.create({ campId: camp.id, adultId: a.id, cost: plan ? plan.adultCost : 0, discountPct: 0 }, { transaction });
+        if (plan) created.add(enr.id);
         added++;
       }
+      // Hermanos: el mayor paga entero; los nuevos y los que cambiaron de lugar se recalculan
+      if (plan) await resyncScope(plan, transaction, new Set([...created, ...(await recomputeSiblings(plan, transaction))]));
       if (added) await writeAudit({ action: 'create', entity: 'CampEnrollment', entityId: camp.id, summary: `${added} inscriptos en ${camp.name}` }, transaction);
     });
     res.status(201).json({ added, skipped: members.length + adults.length - added });

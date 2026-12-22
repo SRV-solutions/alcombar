@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, HandCoins, Minus, Plus, Settings } from 'lucide-react';
@@ -18,15 +18,38 @@ const shift = (m: string, d: number) => {
   return dt.toISOString().slice(0, 7);
 };
 
+/** Los movimientos (ya vienen del más nuevo al más viejo), en grupos por mes. */
+function groupByMonth<T extends { date: string }>(items: T[]) {
+  const out: { month: string; items: T[] }[] = [];
+  for (const m of items) {
+    const key = m.date.slice(0, 7);
+    if (out[out.length - 1]?.month !== key) out.push({ month: key, items: [] });
+    out[out.length - 1].items.push(m);
+  }
+  return out;
+}
+
 /** Caja de Secretaría: lo que entra y sale, mes por mes y por concepto (como en el Excel). */
 export function CajaPage() {
   const { canAll } = useAuth();
   const [month, setMonth] = useState(todayIso().slice(0, 7));
+  // Un mes, o todo el año mes por mes
+  const [wholeYear, setWholeYear] = useState(false);
   const [entry, setEntry] = useState<'ingreso' | 'egreso' | null>(null);
   const [accounts, setAccounts] = useState(false);
-  const q = useQuery({ queryKey: ['cobros', 'caja', month], queryFn: () => api.get<CajaView>(`/cobros/caja${qs({ month })}`) });
+  const year = month.slice(0, 4);
+  const q = useQuery({
+    queryKey: ['cobros', 'caja', wholeYear ? year : month],
+    queryFn: () => api.get<CajaView>(`/cobros/caja${qs(wholeYear ? { year } : { month })}`),
+  });
   const v = q.data;
   const thisMonth = todayIso().slice(0, 7);
+  const thisYear = thisMonth.slice(0, 4);
+  const period = wholeYear ? year : monthName(month);
+  const what = wholeYear ? 'el año' : 'el mes';
+  // Movimientos agrupados por mes (en la vista del año va una línea con el mes y lo que entró y salió)
+  const groups = v ? groupByMonth(v.movements) : [];
+  const monthTotals = new Map((v?.byMonth ?? []).map((r) => [r.month, r]));
   return (
     <>
       <PageHeader
@@ -47,19 +70,37 @@ export function CajaPage() {
           </>
         }
       />
-      <div className="caja-month" role="group" aria-label="Mes">
-        <Button variant="secondary" onClick={() => setMonth(shift(month, -1))} aria-label="Mes anterior" id="caja-mes-anterior">
+      <div className="caja-view" role="group" aria-label="Qué ver">
+        <button type="button" className={wholeYear ? '' : 'on'} onClick={() => setWholeYear(false)} id="caja-ver-mes" aria-pressed={!wholeYear}>
+          Un mes
+        </button>
+        <button type="button" className={wholeYear ? 'on' : ''} onClick={() => setWholeYear(true)} id="caja-ver-anio" aria-pressed={wholeYear}>
+          Todo el año
+        </button>
+      </div>
+      <div className="caja-month" role="group" aria-label={wholeYear ? 'Año' : 'Mes'}>
+        <Button
+          variant="secondary"
+          onClick={() => setMonth(wholeYear ? `${Number(year) - 1}-12` : shift(month, -1))}
+          aria-label={wholeYear ? 'Año anterior' : 'Mes anterior'}
+          id="caja-mes-anterior"
+        >
           <ChevronLeft />
         </Button>
         <span className="caja-month-name" id="caja-mes">
-          {monthName(month)}
+          {period}
         </span>
-        <Button variant="secondary" onClick={() => setMonth(shift(month, 1))} aria-label="Mes siguiente" disabled={month >= thisMonth}>
+        <Button
+          variant="secondary"
+          onClick={() => setMonth(wholeYear ? (String(Number(year) + 1) === thisYear ? thisMonth : `${Number(year) + 1}-12`) : shift(month, 1))}
+          aria-label={wholeYear ? 'Año siguiente' : 'Mes siguiente'}
+          disabled={wholeYear ? year >= thisYear : month >= thisMonth}
+        >
           <ChevronRight />
         </Button>
-        {month !== thisMonth ? (
+        {(wholeYear ? year !== thisYear : month !== thisMonth) ? (
           <Button variant="ghost" size="sm" onClick={() => setMonth(thisMonth)}>
-            Volver a este mes
+            {wholeYear ? 'Volver a este año' : 'Volver a este mes'}
           </Button>
         ) : null}
       </div>
@@ -78,15 +119,15 @@ export function CajaPage() {
               ) : null}
             </div>
             <div className="caja-stat">
-              <span>Al empezar el mes</span>
+              <span>Al empezar {what}</span>
               <strong>{money(v.start)}</strong>
             </div>
             <div className="caja-stat">
-              <span>Entró en el mes</span>
+              <span>Entró en {what}</span>
               <strong className="money-in">{money(v.totals.ingreso)}</strong>
             </div>
             <div className="caja-stat">
-              <span>Salió en el mes</span>
+              <span>Salió en {what}</span>
               <strong className="money-out">{money(v.totals.egreso)}</strong>
             </div>
           </div>
@@ -100,14 +141,63 @@ export function CajaPage() {
               </Button>
             </div>
           ) : null}
-          <Card title={`Por concepto · ${monthName(month)}`} bodyClass="table-wrap">
+          {wholeYear ? (
+            <Card title={`Mes por mes · ${year}`} bodyClass="table-wrap">
+              {!v.byMonth.length ? (
+                <Empty>No hubo movimientos este año.</Empty>
+              ) : (
+                <table className="table" id="caja-meses">
+                  <thead>
+                    <tr>
+                      <th>Mes</th>
+                      <th className="num">Entró</th>
+                      <th className="num">Salió</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.byMonth.map((r) => (
+                      <tr key={r.month}>
+                        <td>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() => {
+                              setMonth(r.month);
+                              setWholeYear(false);
+                            }}
+                            title="Ver solo ese mes"
+                          >
+                            {monthName(r.month)}
+                          </button>
+                        </td>
+                        <td className="num money-in">{r.ingreso ? money(r.ingreso) : ''}</td>
+                        <td className="num money-out">{r.egreso ? money(r.egreso) : ''}</td>
+                      </tr>
+                    ))}
+                    <tr className="caja-total-row">
+                      <td>
+                        <strong>Total del año</strong>
+                      </td>
+                      <td className="num money-in">
+                        <strong>{money(v.totals.ingreso)}</strong>
+                      </td>
+                      <td className="num money-out">
+                        <strong>{money(v.totals.egreso)}</strong>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+            </Card>
+          ) : null}
+          <Card title={`Por concepto · ${period}`} bodyClass="table-wrap">
             {!v.byConcept.length ? (
-              <Empty>No hubo movimientos este mes.</Empty>
+              <Empty>No hubo movimientos en {what}.</Empty>
             ) : (
               <table className="table" id="caja-conceptos">
                 <thead>
                   <tr>
-                    <th>Código</th>
+                    <th className="caja-code">Código</th>
                     <th>Concepto</th>
                     <th className="num">Entró</th>
                     <th className="num">Salió</th>
@@ -116,16 +206,16 @@ export function CajaPage() {
                 <tbody>
                   {v.byConcept.map((r) => (
                     <tr key={r.key}>
-                      <td className="muted">{r.code ?? '—'}</td>
+                      <td className="muted caja-code">{r.code ?? '—'}</td>
                       <td>{r.name}</td>
                       <td className="num money-in">{r.ingreso ? money(r.ingreso) : ''}</td>
                       <td className="num money-out">{r.egreso ? money(r.egreso) : ''}</td>
                     </tr>
                   ))}
                   <tr className="caja-total-row">
-                    <td />
+                    <td className="caja-code" />
                     <td>
-                      <strong>Total del mes</strong>
+                      <strong>{wholeYear ? 'Total del año' : 'Total del mes'}</strong>
                     </td>
                     <td className="num money-in">
                       <strong>{money(v.totals.ingreso)}</strong>
@@ -138,9 +228,9 @@ export function CajaPage() {
               </table>
             )}
           </Card>
-          <Card title="Movimientos del mes" bodyClass="table-wrap">
+          <Card title={wholeYear ? `Movimientos de ${year}, por fecha` : 'Movimientos del mes'} bodyClass="table-wrap">
             {!v.movements.length ? (
-              <Empty>No hubo movimientos este mes.</Empty>
+              <Empty>No hubo movimientos en {what}.</Empty>
             ) : (
               <table className="table stack-sm" id="caja-movimientos">
                 <thead>
@@ -152,25 +242,40 @@ export function CajaPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {v.movements.map((m) => (
-                    <tr key={m.id} className={m.voided ? 'voided' : ''}>
-                      <td className="nowrap">{formatDate(m.date)}</td>
-                      <td>
-                        {m.concept ? <span className="muted">{m.concept.code} · </span> : null}
-                        {m.description ?? m.concept?.name ?? m.category ?? '—'}
-                        {m.payment?.receiptNumber ? (
-                          <>
-                            {' '}
-                            · <Link to={`/contabilidad/recibos/${m.payment.id}`}>ver recibo</Link>
-                          </>
-                        ) : null}
-                      </td>
-                      <td>{m.account ?? '—'}</td>
-                      <td className={`num nowrap ${m.kind === 'ingreso' ? 'money-in' : 'money-out'}`}>
-                        {m.kind === 'ingreso' ? '' : '− '}
-                        {money(m.amount)}
-                      </td>
-                    </tr>
+                  {groups.map((g) => (
+                    <Fragment key={g.month}>
+                      {wholeYear ? (
+                        <tr className="caja-month-row">
+                          <td colSpan={4}>
+                            <span className="caja-month-row-name">{monthName(g.month)}</span>
+                            <span className="caja-month-row-sum">
+                              entró <span className="money-in">{money(monthTotals.get(g.month)?.ingreso ?? 0)}</span> · salió{' '}
+                              <span className="money-out">{money(monthTotals.get(g.month)?.egreso ?? 0)}</span>
+                            </span>
+                          </td>
+                        </tr>
+                      ) : null}
+                      {g.items.map((m) => (
+                        <tr key={m.id} className={m.voided ? 'voided' : ''}>
+                          <td className="nowrap">{formatDate(m.date)}</td>
+                          <td>
+                            {m.concept ? <span className="muted">{m.concept.code} · </span> : null}
+                            {m.description ?? m.concept?.name ?? m.category ?? '—'}
+                            {m.payment?.receiptNumber ? (
+                              <>
+                                {' '}
+                                · <Link to={`/contabilidad/recibos/${m.payment.id}`}>ver recibo</Link>
+                              </>
+                            ) : null}
+                          </td>
+                          <td>{m.account ?? '—'}</td>
+                          <td className={`num nowrap ${m.kind === 'ingreso' ? 'money-in' : 'money-out'}`}>
+                            {m.kind === 'ingreso' ? '' : '− '}
+                            {money(m.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -179,7 +284,17 @@ export function CajaPage() {
           <p className="muted caja-foot">Para corregir o anular un movimiento, Tesorería lo hace desde Contabilidad.</p>
         </>
       )}
-      {entry && v ? <CashEntryDialog kind={entry} methods={v.methods} onClose={() => setEntry(null)} onSaved={(m) => setMonth(m)} /> : null}
+      {entry && v ? (
+        <CashEntryDialog
+          kind={entry}
+          methods={v.methods}
+          onClose={() => setEntry(null)}
+          onSaved={(m) => {
+            setMonth(m);
+            setWholeYear(false);
+          }}
+        />
+      ) : null}
       {accounts ? <AccountsDialog onClose={() => setAccounts(false)} /> : null}
     </>
   );

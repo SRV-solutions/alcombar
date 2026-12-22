@@ -250,6 +250,9 @@ export class Charge extends Model {
   declare paidAmount: number;
   declare dueDate: string | null;
   declare campId: string | null;
+  /** Cuota del campamento: de qué inscripción es y qué número de cuota (null en los demás cargos). */
+  declare campEnrollmentId: string | null;
+  declare installment: number | null;
   declare status: 'pendiente' | 'parcial' | 'pagado' | 'anulado';
   declare createdAt: Date;
   declare member?: Member | null;
@@ -266,6 +269,7 @@ Charge.init(
     amount: money('amount'),
     paidAmount: money('paidAmount'),
     dueDate: DATEONLY,
+    installment: INTEGER,
     status: { type: STRING(10), allowNull: false, defaultValue: 'pendiente' },
     source: STRING(20),
     ...soft,
@@ -468,6 +472,12 @@ CampSite.init(
   { sequelize, tableName: 'camp_sites', modelName: 'CampSite' },
 );
 
+/** Una cuota del campamento: cuándo vence y cuánto es para un chico a precio entero. */
+export interface CampInstallment {
+  dueDate: string;
+  amount: number;
+}
+
 export class Camp extends Model {
   declare id: string;
   declare name: string;
@@ -498,6 +508,12 @@ export class Camp extends Model {
   declare permitSignature: Record<string, unknown> | null;
   /** Lo paga el fondo de programa de la unidad: a los chicos no se les cobra. */
   declare paidByFund: boolean;
+  /** Precio para los adultos que van (los chicos pagan `cost`). */
+  declare adultCost: number;
+  /** Cuánto menos paga cada hermano (el mayor paga entero). */
+  declare siblingDiscount: number;
+  /** Cuotas para un chico a precio entero (vacío: un solo pago). Las unidades que cuelgan usan las del Grupo. */
+  declare installments: CampInstallment[];
   /** Adultos que Jefatura pone a cargo del camión: pueden armar la lista y hacer los controles. */
   declare truckAdultIds: string[];
   /** El campamento de una unidad que cuelga del campamento del Grupo (el anual). */
@@ -534,6 +550,9 @@ Camp.init(
     permit: JSONB,
     permitSignature: JSONB,
     paidByFund: { type: BOOLEAN, allowNull: false, defaultValue: false },
+    adultCost: money('adultCost'),
+    siblingDiscount: money('siblingDiscount'),
+    installments: { type: JSONB, allowNull: false, defaultValue: [] },
     truckAdultIds: { type: JSONB, allowNull: false, defaultValue: [] },
     ...soft,
   },
@@ -669,6 +688,61 @@ AppSetting.init(
   { sequelize, tableName: 'app_settings', modelName: 'AppSetting', paranoid: false },
 );
 
+/** Factura electrónica de ARCA (Factura C) de la parte de un pago que fue a cuotas. */
+export class Invoice extends Model {
+  declare id: string;
+  declare paymentId: string | null;
+  /** En una Nota de Crédito C: la factura que cancela. */
+  declare cancelsInvoiceId: string | null;
+  declare environment: 'homologacion' | 'produccion';
+  declare cbteType: number;
+  declare pointOfSale: number;
+  declare number: number | null;
+  declare date: string;
+  declare amount: number;
+  declare serviceFrom: string;
+  declare serviceTo: string;
+  declare docType: number;
+  declare docNumber: string;
+  declare recipientName: string | null;
+  declare description: string | null;
+  declare status: 'pendiente' | 'autorizada' | 'rechazada' | 'error' | 'anulada';
+  declare cae: string | null;
+  declare caeDue: string | null;
+  declare message: string | null;
+  declare attempts: number;
+  declare lastAttemptAt: Date | null;
+  declare createdByUserId: string | null;
+  declare createdAt: Date;
+  declare payment?: Payment | null;
+  declare cancels?: Invoice | null;
+}
+Invoice.init(
+  {
+    id,
+    environment: { type: STRING(12), allowNull: false },
+    cbteType: { type: INTEGER, allowNull: false, defaultValue: 11 },
+    pointOfSale: { type: INTEGER, allowNull: false },
+    number: INTEGER,
+    date: { type: DATEONLY, allowNull: false },
+    amount: money('amount'),
+    serviceFrom: { type: DATEONLY, allowNull: false },
+    serviceTo: { type: DATEONLY, allowNull: false },
+    docType: { type: INTEGER, allowNull: false, defaultValue: 99 },
+    docNumber: { type: STRING(20), allowNull: false, defaultValue: '0' },
+    recipientName: STRING(160),
+    description: STRING(300),
+    status: { type: STRING(12), allowNull: false, defaultValue: 'pendiente' },
+    cae: STRING(20),
+    caeDue: DATEONLY,
+    message: TEXT,
+    attempts: { type: INTEGER, allowNull: false, defaultValue: 0 },
+    lastAttemptAt: DATE,
+    ...soft,
+  },
+  { sequelize, tableName: 'invoices', modelName: 'Invoice' },
+);
+
 export class CampUnit extends Model {
   declare id: string;
   declare campId: string;
@@ -684,6 +758,8 @@ export class CampEnrollment extends Model {
   declare adultId: string | null;
   declare cost: number;
   declare discountPct: number;
+  /** Descuento por hermano que le toca (lo calcula la app; el mayor paga entero). */
+  declare siblingDiscount: number;
   declare chargeId: string | null;
   declare authorizationPresented: boolean;
   declare authorizationDate: string | null;
@@ -692,12 +768,14 @@ export class CampEnrollment extends Model {
   declare member?: Member | null;
   declare adult?: Adult | null;
   declare charge?: Charge | null;
+  declare installmentCharges?: Charge[];
 }
 CampEnrollment.init(
   {
     id,
     cost: money('cost'),
     discountPct: { type: INTEGER, allowNull: false, defaultValue: 0 },
+    siblingDiscount: money('siblingDiscount'),
     authorizationPresented: { type: BOOLEAN, allowNull: false, defaultValue: false },
     authorizationDate: DATEONLY,
     dniPresented: { type: BOOLEAN, allowNull: false, defaultValue: false },
@@ -838,6 +916,9 @@ CampEnrollment.belongsTo(Camp, { as: 'camp', foreignKey: 'campId' });
 CampEnrollment.belongsTo(Member, { as: 'member', foreignKey: 'memberId' });
 CampEnrollment.belongsTo(Adult, { as: 'adult', foreignKey: 'adultId' });
 CampEnrollment.belongsTo(Charge, { as: 'charge', foreignKey: 'chargeId' });
+// Las cuotas del campamento de cada inscripción
+CampEnrollment.hasMany(Charge, { as: 'installmentCharges', foreignKey: 'campEnrollmentId' });
+Charge.belongsTo(CampEnrollment, { as: 'campEnrollment', foreignKey: 'campEnrollmentId' });
 Camp.hasMany(CampBudgetLine, { as: 'budgetLines', foreignKey: 'campId' });
 Camp.hasMany(CampMenuItem, { as: 'menu', foreignKey: 'campId' });
 Camp.hasMany(CampShoppingItem, { as: 'shopping', foreignKey: 'campId' });
@@ -846,3 +927,8 @@ Camp.hasMany(CampShoppingItem, { as: 'shopping', foreignKey: 'campId' });
 export const NATURE = `CASE WHEN reverses_id IS NULL THEN kind WHEN kind = 'ingreso' THEN 'egreso' ELSE 'ingreso' END`;
 /** SQL: monto con signo según sea movimiento original (+) o anulación (−). Usar junto con NATURE. */
 export const SIGNED = `CASE WHEN reverses_id IS NULL THEN amount ELSE -amount END`;
+
+Invoice.belongsTo(Payment, { as: 'payment', foreignKey: 'paymentId' });
+Invoice.belongsTo(User, { as: 'createdBy', foreignKey: 'createdByUserId' });
+Payment.hasMany(Invoice, { as: 'invoices', foreignKey: 'paymentId' });
+Invoice.belongsTo(Invoice, { as: 'cancels', foreignKey: 'cancelsInvoiceId' });

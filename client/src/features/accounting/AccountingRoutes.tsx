@@ -7,6 +7,7 @@ import { UnitBoxPage } from './UnitBoxPage';
 import { ReceiptPage } from './ReceiptPage';
 import { CobrarPage } from './CobrarPage';
 import { CajaPage } from './CajaPage';
+import { ArcaPage, InvoicePage } from './Invoices';
 import './accounting.css';
 
 function NoAccess() {
@@ -27,6 +28,9 @@ export function AccountingRoutes() {
   // Cobrar y la caja de Secretaría son para todo el Grupo (Secretaría y Tesorería)
   const cobra = canAll('fees', 'create');
   const caja = canAll('accounting', 'view');
+  // La factura electrónica la configura Tesorería; las facturas las ve quien ve los cobros
+  const arca = canAll('accounting', 'approve');
+  const invoices = canAll('fees', 'view') || canAll('accounting', 'view');
   return (
     <Routes>
       <Route index element={accounting ? <AccountingHome /> : <Navigate to="cuotas" replace />} />
@@ -36,6 +40,8 @@ export function AccountingRoutes() {
       <Route path="cobrar" element={cobra ? <CobrarPage /> : <NoAccess />} />
       <Route path="cobrar/:kind/:id" element={cobra ? <CobrarPage /> : <NoAccess />} />
       <Route path="caja" element={caja ? <CajaPage /> : <NoAccess />} />
+      <Route path="arca" element={arca ? <ArcaPage /> : <NoAccess />} />
+      <Route path="facturas/:id" element={invoices ? <InvoicePage /> : <NoAccess />} />
       <Route path="*" element={<Navigate to="/contabilidad" replace />} />
     </Routes>
   );

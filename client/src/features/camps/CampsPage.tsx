@@ -404,7 +404,11 @@ export function CampDialog({ camp, onClose, onSaved }: { camp?: CampDetail; onCl
             />
           </Field>
         ) : null}
-        {!paidByFund || !owner ? (
+        {camp?.feePlan ? (
+          <Field label="Costo por protagonista" hint="Con cuotas, el precio lo pone Administración en «Inscripción y legajo» → «Precio y cuotas del campamento»">
+            <Input value={`$ ${camp.feePlan.cost.toLocaleString('es-AR')}`} disabled readOnly />
+          </Field>
+        ) : !paidByFund || !owner ? (
           <Field label="Costo por protagonista" error={e.cost?.message} hint="Se carga como cargo en la cuenta de cada inscripto">
             <Input type="number" step="0.01" min="0" {...register('cost')} invalid={!!e.cost} />
           </Field>
