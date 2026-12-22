@@ -30,6 +30,7 @@ interface FormValues {
   objectivesText: string;
   exploration: string;
   description: string;
+  illumination: string;
   closing: string;
   otherEducators: string;
   materialsText: string;
@@ -55,6 +56,7 @@ const EMPTY: FormValues = {
   objectivesText: '',
   exploration: '',
   description: '',
+  illumination: '',
   closing: '',
   otherEducators: '',
   materialsText: '',
@@ -126,6 +128,7 @@ export function SheetFormPage() {
       objectivesText: x.objectives.join('\n'),
       exploration: s(x.exploration),
       description: s(x.description),
+      illumination: s(x.illumination),
       closing: s(x.closing),
       otherEducators: s(x.otherEducators),
       materialsText: x.materials.join('\n'),
@@ -206,6 +209,7 @@ export function SheetFormPage() {
       objectivesText: x.objectives.join('\n'),
       exploration: s(x.exploration),
       description: s(x.description),
+      illumination: s(x.illumination),
       closing: s(x.closing),
       otherEducators: s(x.otherEducators),
       materialsText: x.materials.join('\n'),
@@ -243,6 +247,7 @@ export function SheetFormPage() {
       competencyIds,
       exploration: v.exploration,
       description: v.description,
+      illumination: v.illumination,
       closing: v.closing,
       otherEducators: v.otherEducators,
       materials: toLines(v.materialsText),
@@ -414,6 +419,14 @@ export function SheetFormPage() {
               </Field>
               <Field label="Descripción de la actividad" error={e.description?.message} full>
                 <Textarea rows={8} {...register('description')} />
+              </Field>
+              <Field
+                label="Iluminación (opcional)"
+                hint="Si la actividad la tiene: la lectura, oración o reflexión que la ilumina. Si no, dejalo vacío."
+                error={e.illumination?.message}
+                full
+              >
+                <Textarea rows={3} {...register('illumination')} />
               </Field>
               <Field label="Recupero" hint="La reflexión o el cierre con los protagonistas" error={e.closing?.message} full>
                 <Textarea rows={3} {...register('closing')} />

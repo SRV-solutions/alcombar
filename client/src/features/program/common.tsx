@@ -248,6 +248,11 @@ export function SheetView({ sheet }: { sheet: Sheet }) {
       <Block title="Descripción de la actividad">
         <Text value={sheet.description} />
       </Block>
+      {sheet.illumination ? (
+        <Block title="Iluminación">
+          <Text value={sheet.illumination} />
+        </Block>
+      ) : null}
       <Block title="Recupero (reflexión y cierre)">
         <Text value={sheet.closing} />
       </Block>

@@ -262,6 +262,7 @@ const sheetValues = (d: ReturnType<typeof sheetSchema.parse>) => ({
   objectives: d.objectives,
   exploration: d.exploration,
   description: d.description,
+  illumination: d.illumination,
   closing: d.closing,
   otherEducators: d.otherEducators,
   materials: d.materials,
@@ -279,7 +280,7 @@ const sheetValues = (d: ReturnType<typeof sheetSchema.parse>) => ({
 
 /**
  * Búsqueda de fichas por su contenido: cada palabra tiene que estar en algún lado de la ficha (código, nombre, lugar,
- * objetivos, competencias, marco de exploración, descripción, recupero, materiales, riesgos o demás educadores).
+ * objetivos, competencias, marco de exploración, descripción, iluminación, recupero, materiales, riesgos o demás educadores).
  * No distingue mayúsculas ni acentos.
  */
 const SHEET_FOLD_FROM = 'áéíóúàèìòùâêîôûäëïöüñ';
@@ -294,7 +295,7 @@ function sheetSearch(q: string) {
     .slice(0, 8);
   if (!words.length) return null;
   const t = '"ActivitySheet"';
-  const hay = `translate(lower(concat_ws(' ', ${t}."code", ${t}."name", ${t}."place", ${t}."objectives"::text, ${t}."exploration", ${t}."description", ${t}."closing", ${t}."materials"::text, ${t}."safety", ${t}."other_educators", (SELECT string_agg(c.name, ' ') FROM activity_competencies ac JOIN competencies c ON c.id = ac.competency_id WHERE ac.activity_sheet_id = ${t}."id"))), '${SHEET_FOLD_FROM}', '${SHEET_FOLD_TO}')`;
+  const hay = `translate(lower(concat_ws(' ', ${t}."code", ${t}."name", ${t}."place", ${t}."objectives"::text, ${t}."exploration", ${t}."description", ${t}."illumination", ${t}."closing", ${t}."materials"::text, ${t}."safety", ${t}."other_educators", (SELECT string_agg(c.name, ' ') FROM activity_competencies ac JOIN competencies c ON c.id = ac.competency_id WHERE ac.activity_sheet_id = ${t}."id"))), '${SHEET_FOLD_FROM}', '${SHEET_FOLD_TO}')`;
   return sequelize.literal('(' + words.map((w) => `${hay} LIKE ${sequelize.escape('%' + w.replace(/[\\%_]/g, '\\$&') + '%')}`).join(' AND ') + ')');
 }
 
@@ -526,6 +527,7 @@ programRouter.post(
           objectives: src.objectives,
           exploration: src.exploration,
           description: src.description,
+          illumination: src.illumination,
           closing: src.closing,
           otherEducators: src.otherEducators,
           materials: src.materials,

@@ -188,12 +188,17 @@ async function main() {
 
     const ilu = notApplicable(f.iluminacion) ? '' : clean(f.iluminacion);
     const rec = notApplicable(f.recupero) ? '' : clean(f.recupero);
-    let closing = [ilu && `Iluminación:\n${ilu}`, rec && `Recupero:\n${rec}`].filter(Boolean).join('\n\n');
+    let illumination = ilu;
+    let closing = rec;
     let description = clean(f.description);
+    // Iluminación y recupero tienen un máximo: si no entran, van al final de la descripción
+    if (illumination.length > 6000) {
+      description += `\n\nIluminación:\n${illumination}`;
+      illumination = '';
+    }
     if (closing.length > 6000) {
-      // El cierre tiene un máximo: si no entra, el recupero va al final de la descripción
-      description += `\n\nRecupero:\n${rec}`;
-      closing = ilu ? `Iluminación:\n${ilu}` : '';
+      description += `\n\nRecupero:\n${closing}`;
+      closing = '';
     }
     if (f.extra.length) description += `\n\nAnexo:\n${f.extra.map(clean).filter(Boolean).join('\n')}`;
     if (unmatched.length) description += `\n\nCompetencias que figuran en la ficha original:\n${unmatched.map((c) => `- ${c}`).join('\n')}`;
@@ -214,6 +219,7 @@ async function main() {
       objectives: f.objectives.map(bullet).filter(Boolean).map((s) => s.slice(0, 500)).slice(0, 40),
       exploration: clean(f.exploration).slice(0, 4000) || null,
       description: description.slice(0, 20000) || null,
+      illumination: illumination || null,
       closing: closing || null,
       otherEducators:
         [clean(f.otherEducators), others.length ? `${responsible ? 'También responsables' : 'Responsables (según la ficha)'}: ${others.join(', ')}` : '']

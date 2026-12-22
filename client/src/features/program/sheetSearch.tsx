@@ -26,6 +26,7 @@ const PARTS: { label: string; get: (s: SheetSummary) => string }[] = [
   { label: 'Competencias', get: (s) => (s.competencies ?? []).map((c) => c.name).join(' · ') },
   { label: 'Marco de exploración', get: (s) => s.exploration ?? '' },
   { label: 'Descripción', get: (s) => s.description ?? '' },
+  { label: 'Iluminación', get: (s) => s.illumination ?? '' },
   { label: 'Recupero', get: (s) => s.closing ?? '' },
   { label: 'Materiales', get: (s) => (s.materials ?? []).join(' · ') },
   { label: 'Riesgos y medidas', get: (s) => s.safety ?? '' },

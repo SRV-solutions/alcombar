@@ -51,6 +51,7 @@ export interface SheetSummary {
   objectives?: string[];
   exploration?: string | null;
   description?: string | null;
+  illumination?: string | null;
   closing?: string | null;
   otherEducators?: string | null;
   materials?: string[];
@@ -68,6 +69,7 @@ export interface Sheet extends SheetSummary {
   objectives: string[];
   exploration: string | null;
   description: string | null;
+  illumination: string | null;
   closing: string | null;
   otherEducators: string | null;
   materials: string[];

@@ -164,6 +164,19 @@ export function SheetPrintPage() {
                     </td>
                   </tr>
 
+                  {s.illumination ? (
+                    <>
+                      <tr>
+                        <th colSpan={4}>ILUMINACIÓN</th>
+                      </tr>
+                      <tr>
+                        <td colSpan={4}>
+                          <Text>{s.illumination}</Text>
+                        </td>
+                      </tr>
+                    </>
+                  ) : null}
+
                   <tr>
                     <th colSpan={4}>RECUPERO</th>
                   </tr>

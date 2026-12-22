@@ -115,6 +115,7 @@ export const sheetSchema = z
     competencyIds: z.array(z.string().uuid()).max(30).default([]),
     exploration: optStr(4000),
     description: optStr(20000),
+    illumination: optStr(6000),
     closing: optStr(6000),
     otherEducators: optStr(6000),
     materials: lines(60),

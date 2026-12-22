@@ -114,6 +114,7 @@ export class ActivitySheet extends Model<InferAttributes<ActivitySheet>, InferCr
   declare objectives: CreationOptional<string[]>;
   declare exploration: string | null;
   declare description: string | null;
+  declare illumination: string | null;
   declare closing: string | null;
   declare otherEducators: string | null;
   declare materials: CreationOptional<string[]>;
@@ -156,6 +157,7 @@ ActivitySheet.init(
     objectives: { type: JSONB, allowNull: false, defaultValue: [] },
     exploration: TEXT,
     description: TEXT,
+    illumination: TEXT,
     closing: TEXT,
     otherEducators: TEXT,
     materials: { type: JSONB, allowNull: false, defaultValue: [] },
